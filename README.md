@@ -14,7 +14,7 @@ A browser-based maker for cute, chunky 3D characters. Pick a shape, material, fa
 - **11 emotions** with smooth transitions, from happy and silly to sleepy and dizzy.
 - **15 animations**: idle, bounce, wave, dance, walk, spin, nod, nope, look around, talk, cheer, jelly, shy, float, sleep.
 - **Accessories**: beret, cap, party hat, crown, halo, bow, sprout, antenna, bunny and cat ears; three kinds of glasses; tie, bow tie, scarf. Ears, antennas and sprouts sway with inertia.
-- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 as WebM (transparent) or MP4, and a shareable link (the whole character lives in the URL).
+- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 as WebM (transparent) or MP4, a shareable link (the whole character lives in the URL) and **Export code**: a ready-to-paste HTML `<iframe>` or React component that puts the animated character on any website (fixed size or fluid), plus the raw settings as JSON.
 - 9 ready-made characters and a "Random" button.
 
 ## Run locally
@@ -41,3 +41,4 @@ Open http://localhost:5173.
 | `src/animations.js` | Emotions and pose generators for the animations |
 | `src/ui.js`, `src/presets.js` | Settings panel and ready-made characters |
 | `src/main.js` | Renderer, camera, exports, URL state |
+| `src/embedmodal.js` | “Export code” dialog: HTML / React embed code and JSON settings |
