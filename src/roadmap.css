@@ -67,8 +67,6 @@ body.roadmap-open .rm { pointer-events: auto; }
 .rm-btn-dark { background: #fff; color: var(--ink); border-color: #fff; }
 .rm-btn-dark:hover { background: #fff; }
 .rm-btn svg { width: 17px; height: 17px; flex: none; }
-.rm-btn-gh svg:last-child { width: 14px; height: 14px; margin-left: -2px; color: rgba(255,255,255,.55); transition: transform .2s, color .2s; }
-.rm-btn-gh:hover svg:last-child { color: #fff; transform: translate(1px, -1px); }
 .rm-btn:focus-visible, .rm-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* timeline */

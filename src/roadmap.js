@@ -116,7 +116,7 @@ export function createRoadmap() {
             <p>${nbsp('ClayMates is a passion project, built with love in spare time. It is open source, so anyone can make it better: suggest an idea or send your own improvement on GitHub.')}</p>
             <div class="rm-cta">
               <a class="rm-btn rm-btn-dark" href="${IDEA}" target="_blank" rel="noopener" data-track="idea">${ICONS.bulb}<span>Suggest an idea</span></a>
-              <a class="rm-btn rm-btn-gh" href="${REPO}" target="_blank" rel="noopener" data-track="repo">${ICONS.gh}<span>Project on GitHub</span>${ICONS.arrow}</a>
+              <a class="rm-btn rm-btn-gh" href="${REPO}" target="_blank" rel="noopener" data-track="repo">${ICONS.gh}<span>Project on GitHub</span></a>
             </div>
           </section>
           <ol class="rm-list">
