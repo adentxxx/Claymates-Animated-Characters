@@ -8,6 +8,7 @@ import { createActionMenu } from './exportmenu.js';
 import { createEmbedModal } from './embedmodal.js';
 import { createHalo } from './halo.js';
 import { createAbout } from './about.js';
+import { createRoadmap } from './roadmap.js';
 import { track, trackSetting, characterSummary, ANALYTICS_AVAILABLE, getConsent, setConsent } from './analytics.js';
 import { createCookieBanner } from './cookiebanner.js';
 import { createPrivacyModal } from './privacymodal.js';
@@ -271,7 +272,11 @@ const cookieBanner = privacyModal ? createCookieBanner({ onChoice: (granted) => 
 if (cookieBanner && !getConsent() && !DEMO) setTimeout(function waitIntro() {
   if (document.body.classList.contains('intro')) setTimeout(waitIntro, 300); else setTimeout(() => cookieBanner.open(), 700);
 }, 300);
-createAbout(document.getElementById('about'), cookieBanner ? { onCookies: () => cookieBanner.open() } : {});
+const roadmap = EMBED ? null : createRoadmap();
+createAbout(document.getElementById('about'), {
+  ...(cookieBanner ? { onCookies: () => cookieBanner.open() } : {}),
+  ...(roadmap ? { onRoadmap: () => roadmap.open() } : {}),
+});
 
 const embedModal = createEmbedModal({
   getUrl: () => `${location.origin}${location.pathname}?embed#${encodeState()}`,
