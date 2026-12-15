@@ -26,6 +26,12 @@ npm run dev
 
 Open http://localhost:5173.
 
+Saved changes show up in the open page on their own, without refreshing:
+
+- CSS is swapped live.
+- Changes to the character code (`character.js`, `sdf.js`, `mesher.js`, `materials.js`, `animations.js`), the settings panel (`ui.js`), the presets, the glow halo, the roadmap (`roadmap.js`) and the «i» badge (`about.js`) are swapped into the running page. The character rebuilds in place and keeps its settings, the camera angle and the panel.
+- Any other file reloads the page by itself, and it comes back as it was: same character, camera angle, panel tab and scroll, the roadmap still open if it was, and no intro animation.
+
 - Production build: `npm run build` (output in `dist/`).
 - Publish to GitHub Pages: `npm run deploy` (builds and pushes `dist/` to the `gh-pages` branch).
 
@@ -41,3 +47,4 @@ Open http://localhost:5173.
 | `src/animations.js` | Emotions and pose generators for the animations |
 | `src/ui.js`, `src/presets.js` | Settings panel and ready-made characters |
 | `src/main.js` | Renderer, camera, exports, URL state |
+| `src/roadmap.js`, `src/roadmap.css` | Roadmap drawer (opens from the «i» badge). Edit `ROADMAP` to change the steps; each step can show a character: a preset name, a share link from the site or a settings object |
