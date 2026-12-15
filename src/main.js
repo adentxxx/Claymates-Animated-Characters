@@ -1,21 +1,41 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Character } from './character.js';
-import { createUI, STAGES } from './ui.js';
+import * as characterModule from './character.js';
+import * as uiModule from './ui.js';
 import { createStageBar } from './stagebar.js';
 import { createActionMenu } from './exportmenu.js';
 import { createEmbedModal } from './embedmodal.js';
-import { createHalo } from './halo.js';
+import * as haloModule from './halo.js';
 import { createAbout } from './about.js';
 import { track, trackSetting, characterSummary, ANALYTICS_AVAILABLE, getConsent, setConsent } from './analytics.js';
 import { createCookieBanner } from './cookiebanner.js';
 import { createPrivacyModal } from './privacymodal.js';
-import { DEFAULTS, PRESETS, PALETTE, presetState } from './presets.js';
-import { SHAPES } from './sdf.js';
-import { normalizeMaterial } from './materials.js';
-import { EMOTIONS, ANIMS } from './animations.js';
+import * as presetsModule from './presets.js';
+import * as sdfModule from './sdf.js';
+import * as materialsModule from './materials.js';
+import * as animationsModule from './animations.js';
 import './style.css';
+
+// Modules the dev server swaps in place on save (no page reload, see the end of this file):
+// their exports live in variables so a fresh copy of the module can replace them.
+let { Character } = characterModule;
+let { createUI, STAGES } = uiModule;
+let { createHalo } = haloModule;
+let { DEFAULTS, PRESETS, PALETTE, presetState } = presetsModule;
+let { SHAPES } = sdfModule;
+let { normalizeMaterial } = materialsModule;
+let { EMOTIONS, ANIMS } = animationsModule;
+// after a save that needs a full page reload, the page comes back where it was (camera, panel scroll, no intro)
+const HOT = import.meta.hot ? readHotSnapshot() : null;
+function readHotSnapshot() {
+  try {
+    const raw = sessionStorage.getItem('claymates.hot');
+    sessionStorage.removeItem('claymates.hot');
+    const snap = raw && JSON.parse(raw);
+    return snap && Date.now() - snap.at < 15000 ? snap : null;
+  } catch { return null; }
+}
 
 /* ---------------- state ---------------- */
 function loadFromHash() {
@@ -74,11 +94,11 @@ rim.position.set(-3, 3, -3);
 scene.add(rim);
 
 
-const hero = new Character();
+let hero = new Character();
 scene.add(hero.root, hero.fx);
 
 // soft screen-space halo for the glow material (same on screen, in PNG and in video)
-const halo = createHalo(renderer);
+let halo = createHalo(renderer);
 scene.add(halo.mesh);
 let exp = null;   // export renderer, created on the first export (see renderExport)
 function draw() {
@@ -157,13 +177,14 @@ function frameCharacter() {
 }
 
 /* ---------------- UI ---------------- */
-const ui = createUI({
+const uiOptions = {
   state,
   onChange,
   onRandom: () => { randomize(); track('random_character', characterSummary(state)); },
   onTab: (tab) => track('tab_open', { tab }),
   onPreset: (i) => { track('preset_select', { preset: PRESETS[i].name }); Object.assign(state, presetState(i)); hero.clearParticles(); rebuildAll(); ui.refresh(); saveHashSoon(); },
-});
+};
+let ui = createUI(uiOptions);
 
 /* ---------------- stage bar: Дизайн / Анимация ---------------- */
 const stageItems = STAGES.map((st, i) => ({ id: st.id, title: st.title, key: String(i + 1) }));
@@ -539,13 +560,21 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 rebuildAll();
+if (HOT) {
+  // back from a dev-server reload: same camera angle and panel scroll as before the save
+  camera.position.fromArray(HOT.cam);
+  controls.target.fromArray(HOT.target);
+  controls.update();
+  const ctrl = document.getElementById('controls');
+  requestAnimationFrame(() => { ctrl.scrollTop = HOT.scroll || 0; });
+}
 resize();
 
 const clock = new THREE.Clock();
 /* ---------------- intro ----------------
    On load the character pops up in the middle of the screen (UI hidden, panel closed),
    then glides to its usual place while the panel, presets and tab bar come in with it. */
-const INTRO = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const INTRO = !HOT && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeOutBack = (k) => { const c = 1.9; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
 let introT = INTRO ? 0 : -1, revealed = false;
 // the character glides to its place while the panel, presets and tab bar come in
@@ -555,6 +584,13 @@ function revealUI() {
   document.body.classList.remove('intro');
 }
 hero.root.scale.setScalar(INTRO ? 0.001 : 1);
+if (HOT) {
+  // the panel is already in place: no slide-in transitions this time
+  const still = document.createElement('style');
+  still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+  document.head.appendChild(still);
+  requestAnimationFrame(() => requestAnimationFrame(() => still.remove()));
+}
 if (!INTRO) revealUI();
 
 // embeds: don't draw while the iframe is scrolled out of view
@@ -626,5 +662,77 @@ if (import.meta.env.DEV && DEMO && !EMBED) {   // the whole branch (and demo.js)
   import('./demo.js').then((d) => {
     if (new URLSearchParams(location.search).has('record')) d.setupRecording(replayIntro);
     else d.playTour();
+  });
+}
+
+/* ---------------- dev server: live updates on save ----------------
+   CSS is swapped by Vite itself. Saving the character's code (shapes, mesher, materials,
+   emotions and animations, accessories), the settings panel, the presets or the glow halo
+   swaps that code into the running page: the character is rebuilt in place, with the same
+   settings, camera and panel. Any other file reloads the page, which then comes back exactly
+   where it was (see HOT above). None of this is in the production build. */
+if (import.meta.hot) {
+  const hot = { character: false, ui: false, halo: false };
+  let queued = false;
+  function applyHotUpdate() {
+    queued = false;
+    if (recording) { setTimeout(applyHotUpdate, 500); queued = true; return; } // finish the video first
+    state.material = normalizeMaterial(state.material);
+    if (hot.halo) {
+      scene.remove(halo.mesh);
+      halo = createHalo(renderer);
+      scene.add(halo.mesh);
+    }
+    if (hot.character) {
+      const old = hero;
+      old.clearParticles();
+      scene.remove(old.root, old.fx);
+      hero = new Character();
+      hero.root.scale.copy(old.root.scale);   // mid-intro: keep the pop-in going
+      scene.add(hero.root, hero.fx);
+      window.__claymates.hero = hero;
+    }
+    if (hot.ui) {
+      // fresh containers drop the old panel's listeners along with its markup
+      const ctrl = document.getElementById('controls'), scroll = ctrl.scrollTop;
+      for (const id of ['tabs', 'controls', 'presets']) {
+        const el = document.getElementById(id);
+        el.replaceWith(el.cloneNode(false));
+      }
+      ui = createUI(uiOptions);
+      document.getElementById('controls').scrollTop = scroll;
+    }
+    if (hot.character) rebuildAll();
+    hot.character = hot.ui = hot.halo = false;
+    if (!paused) draw();
+  }
+  function queue(kind) {
+    hot[kind] = true;
+    if (!queued) { queued = true; requestAnimationFrame(applyHotUpdate); }
+  }
+  import.meta.hot.accept(
+    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js'],
+    ([character, uiMod, haloMod, presets, sdf, materials, animations]) => {
+      if (presets) ({ DEFAULTS, PRESETS, PALETTE, presetState } = presets);
+      if (sdf) ({ SHAPES } = sdf);
+      if (materials) ({ normalizeMaterial } = materials);
+      if (animations) ({ EMOTIONS, ANIMS } = animations);
+      if (haloMod) { createHalo = haloMod.createHalo; queue('halo'); }
+      if (uiMod) { ({ createUI, STAGES } = uiMod); queue('ui'); }
+      if (character) { Character = character.Character; queue('character'); }
+    },
+  );
+  // a save that the code above can't take reloads the page: remember where we are
+  import.meta.hot.on('vite:beforeFullReload', () => {
+    clearTimeout(hashTimer);
+    history.replaceState(null, '', '#' + encodeState());
+    try {
+      sessionStorage.setItem('claymates.hot', JSON.stringify({
+        at: Date.now(),
+        cam: camera.position.toArray(),
+        target: controls.target.toArray(),
+        scroll: document.getElementById('controls').scrollTop,
+      }));
+    } catch { /* private mode: a plain reload */ }
   });
 }
