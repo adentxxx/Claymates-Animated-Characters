@@ -7,8 +7,8 @@ import { createStageBar } from './stagebar.js';
 import { createActionMenu } from './exportmenu.js';
 import { createEmbedModal } from './embedmodal.js';
 import * as haloModule from './halo.js';
-import { createAbout } from './about.js';
-import { createRoadmap } from './roadmap.js';
+import * as aboutModule from './about.js';
+import * as roadmapModule from './roadmap.js';
 import { track, trackSetting, characterSummary, ANALYTICS_AVAILABLE, getConsent, setConsent } from './analytics.js';
 import { createCookieBanner } from './cookiebanner.js';
 import { createPrivacyModal } from './privacymodal.js';
@@ -23,6 +23,8 @@ import './style.css';
 let { Character } = characterModule;
 let { createUI, STAGES } = uiModule;
 let { createHalo } = haloModule;
+let { createAbout } = aboutModule;
+let { createRoadmap } = roadmapModule;
 let { DEFAULTS, PRESETS, PALETTE, presetState } = presetsModule;
 let { SHAPES } = sdfModule;
 let { normalizeMaterial } = materialsModule;
@@ -293,11 +295,12 @@ const cookieBanner = privacyModal ? createCookieBanner({ onChoice: (granted) => 
 if (cookieBanner && !getConsent() && !DEMO) setTimeout(function waitIntro() {
   if (document.body.classList.contains('intro')) setTimeout(waitIntro, 300); else setTimeout(() => cookieBanner.open(), 700);
 }, 300);
-const roadmap = EMBED ? null : createRoadmap();
-createAbout(document.getElementById('about'), {
+let roadmap = EMBED ? null : createRoadmap();
+const aboutOptions = {
   ...(cookieBanner ? { onCookies: () => cookieBanner.open() } : {}),
   ...(roadmap ? { onRoadmap: () => roadmap.open() } : {}),
-});
+};
+createAbout(document.getElementById('about'), aboutOptions);
 
 const embedModal = createEmbedModal({
   getUrl: () => `${location.origin}${location.pathname}?embed#${encodeState()}`,
@@ -572,6 +575,7 @@ if (HOT) {
   controls.update();
   const ctrl = document.getElementById('controls');
   requestAnimationFrame(() => { ctrl.scrollTop = HOT.scroll || 0; });
+  if (HOT.roadmap && roadmap) roadmap.open();
 }
 resize();
 
@@ -672,12 +676,13 @@ if (import.meta.env.DEV && DEMO && !EMBED) {   // the whole branch (and demo.js)
 
 /* ---------------- dev server: live updates on save ----------------
    CSS is swapped by Vite itself. Saving the character's code (shapes, mesher, materials,
-   emotions and animations, accessories), the settings panel, the presets or the glow halo
+   emotions and animations, accessories), the settings panel, the presets, the glow halo,
+   the roadmap drawer or the «i» badge
    swaps that code into the running page: the character is rebuilt in place, with the same
    settings, camera and panel. Any other file reloads the page, which then comes back exactly
    where it was (see HOT above). None of this is in the production build. */
 if (import.meta.hot) {
-  const hot = { character: false, ui: false, halo: false };
+  const hot = { character: false, ui: false, halo: false, roadmap: false, about: false };
   let queued = false;
   function applyHotUpdate() {
     queued = false;
@@ -707,8 +712,23 @@ if (import.meta.hot) {
       ui = createUI(uiOptions);
       document.getElementById('controls').scrollTop = scroll;
     }
+    if (hot.roadmap && roadmap) {
+      // the roadmap drawer: a fresh one replaces the old, and stays open if it was open
+      const wasOpen = document.body.classList.contains('roadmap-open');
+      const old = document.querySelectorAll('.rm');
+      roadmap.close();
+      old.forEach((el) => el.remove());
+      roadmap = createRoadmap();
+      if (wasOpen) roadmap.open();
+    }
+    if (hot.about) {
+      const el = document.getElementById('about');
+      const fresh = el.cloneNode(false);
+      el.replaceWith(fresh);
+      createAbout(fresh, aboutOptions);
+    }
     if (hot.character) rebuildAll();
-    hot.character = hot.ui = hot.halo = false;
+    for (const k in hot) hot[k] = false;
     if (!paused) draw();
   }
   function queue(kind) {
@@ -716,8 +736,10 @@ if (import.meta.hot) {
     if (!queued) { queued = true; requestAnimationFrame(applyHotUpdate); }
   }
   import.meta.hot.accept(
-    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js'],
-    ([character, uiMod, haloMod, presets, sdf, materials, animations]) => {
+    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js', './roadmap.js', './about.js'],
+    ([character, uiMod, haloMod, presets, sdf, materials, animations, roadmapMod, aboutMod]) => {
+      if (roadmapMod) { createRoadmap = roadmapMod.createRoadmap; queue('roadmap'); }
+      if (aboutMod) { createAbout = aboutMod.createAbout; queue('about'); }
       if (presets) ({ DEFAULTS, PRESETS, PALETTE, presetState } = presets);
       if (sdf) ({ SHAPES } = sdf);
       if (materials) ({ normalizeMaterial } = materials);
@@ -737,6 +759,7 @@ if (import.meta.hot) {
         cam: camera.position.toArray(),
         target: controls.target.toArray(),
         scroll: document.getElementById('controls').scrollTop,
+        roadmap: document.body.classList.contains('roadmap-open'),
       }));
     } catch { /* private mode: a plain reload */ }
   });
