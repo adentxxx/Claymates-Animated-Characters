@@ -116,7 +116,7 @@ export function createRoadmap() {
             <p>${nbsp('ClayMates is a passion project, built with love in spare time. It is open source, so anyone can make it better: suggest an idea or send your own improvement on GitHub.')}</p>
             <div class="rm-cta">
               <a class="rm-btn rm-btn-dark" href="${IDEA}" target="_blank" rel="noopener" data-track="idea">${ICONS.bulb}<span>Suggest an idea</span></a>
-              <a class="rm-btn" href="${REPO}" target="_blank" rel="noopener" data-track="repo">${ICONS.gh}<span>Contribute</span></a>
+              <a class="rm-btn rm-btn-gh" href="${REPO}" target="_blank" rel="noopener" data-track="repo">${ICONS.gh}<span>Project on GitHub</span>${ICONS.arrow}</a>
             </div>
           </section>
           <ol class="rm-list">
@@ -149,7 +149,10 @@ export function createRoadmap() {
   const lis = [...root.querySelectorAll('.rm-item')];
   items.forEach((it, k) => { it.el = lis[k]; it.box = lis[k].querySelector('.rm-char'); });
 
-  root.querySelectorAll('a[data-track]').forEach((a) => a.addEventListener('click', () => track('roadmap_click', { target: a.dataset.track })));
+  root.querySelectorAll('a[data-track]').forEach((a) => a.addEventListener('click', () => {
+    track('roadmap_click', { target: a.dataset.track });
+    if (a.dataset.track === 'repo') track('github_click');   // same event the «i» tooltip link used to send
+  }));
 
   /* ---------- motion ---------- */
   const D = S(0, OPEN);                       // drawer progress 0..1
