@@ -1,11 +1,11 @@
 // "i" badge in the bottom-left corner. Hover (or tap / focus) shows a dark tooltip with the
 // same look and spring motion as the stage tab bar's morph tooltip: it pops up from its
-// tail with a little overshoot. Inside: a link to the GitHub repo and to the developer.
+// tail with a little overshoot. Inside: the roadmap (which has the GitHub link) and the developer.
 import { S, step, clamp, settled, register } from './motion.js';
 import { track } from './analytics.js';
+import { ROADMAP_ICON } from './roadmap.js';
 
 const SHOW = [420, 24]; // same spring as the stage bar tooltip
-const GITHUB = 'https://github.com/adentxxx/Claymates-Animated-Characters';
 const DEV = 'https://hereisalex.art/';
 
 // scalloped "cookie" outline: a circle with soft wavy lobes
@@ -19,10 +19,8 @@ function scallop(cx, cy, r, amp, lobes, steps = 120) {
   return d + 'Z';
 }
 
-const GH_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.54-3.88-1.54-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>';
-const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>';
 
-export function createAbout(root, { onCookies } = {}) {
+export function createAbout(root, { onCookies, onRoadmap } = {}) {
   root.innerHTML = `
     <button class="about-btn" type="button" aria-label="About" aria-expanded="false" aria-controls="about-tip">
       <svg viewBox="0 0 28 28" aria-hidden="true">
@@ -33,12 +31,12 @@ export function createAbout(root, { onCookies } = {}) {
     </button>
     <i class="about-tail"></i>
     <div class="about-tip" id="about-tip">
-      <a class="about-gh" href="${GITHUB}" target="_blank" rel="noopener">${GH_ICON}<span>Project on GitHub</span>${ARROW}</a>
+      ${onRoadmap ? `<button class="about-gh about-rm" type="button">${ROADMAP_ICON}<span>Roadmap</span><em>new</em></button>` : ''}
       <p class="about-by">Prod. by <a href="${DEV}" target="_blank" rel="noopener">hereisalex</a></p>
       ${onCookies ? '<button class="about-cookies" type="button">Cookie settings</button>' : ''}
     </div>`;
-  root.querySelector('.about-gh').addEventListener('click', () => track('github_click'));
   if (onCookies) root.querySelector('.about-cookies').addEventListener('click', () => { hide(0); onCookies(); });
+  if (onRoadmap) root.querySelector('.about-rm').addEventListener('click', () => { hide(0); onRoadmap(); });
   root.querySelector('.about-by a').addEventListener('click', () => track('developer_click'));
   const btn = root.querySelector('.about-btn'), tip = root.querySelector('.about-tip'), tail = root.querySelector('.about-tail');
   const A = S(0, SHOW);

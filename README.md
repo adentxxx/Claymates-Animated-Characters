@@ -41,4 +41,5 @@ Open http://localhost:5173.
 | `src/animations.js` | Emotions and pose generators for the animations |
 | `src/ui.js`, `src/presets.js` | Settings panel and ready-made characters |
 | `src/main.js` | Renderer, camera, exports, URL state |
+| `src/roadmap.js`, `src/roadmap.css` | Roadmap (opens from the «i» badge). Edit `DONE` to change the steps (oldest first, add new ones at the end; the «Your ideas» block always comes first); each step can show a character: a preset name, a share link from the site or a settings object |
 | `src/embedmodal.js` | “Export code” dialog: HTML / React embed code and JSON settings |
