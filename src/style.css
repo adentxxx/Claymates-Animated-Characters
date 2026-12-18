@@ -395,7 +395,12 @@ body.embed #panel, body.embed .presets-wrap, body.embed .stage-dock, body.embed 
 .em-close:hover { background: var(--soft); color: var(--ink); }
 .em-close svg { width: 18px; height: 18px; }
 .em-lead { margin: 8px 0 16px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
-.em-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.em-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 14px; background: var(--soft); }
+.em-tab { flex: 1; height: 34px; border-radius: 10px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .15s, color .15s, box-shadow .15s; }
+.em-tab:hover { color: var(--ink); }
+.em-tab.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(20,20,40,.12); }
+.em-sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.em-sizes[hidden] { display: none; }
 .em-size {
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 14px;
   font-size: 13px; font-weight: 700; color: var(--muted); box-shadow: inset 0 0 0 1px #e3e4ec; transition: background .15s, color .15s, box-shadow .15s;
@@ -408,6 +413,7 @@ body.embed #panel, body.embed .presets-wrap, body.embed .stage-dock, body.embed 
   background: var(--soft); color: var(--ink); font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   outline: none; user-select: text; -webkit-user-select: text;
 }
+.em-code.tall { height: 220px; }
 .em-code:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .em-copy {
   margin-top: 12px; width: 100%; height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px;
