@@ -1,5 +1,5 @@
-// Roadmap drawer, opened from the «i» badge. On desktop it slides in from the left, on phones it
-// rises from the bottom. Every step can carry a ClayMates character, built with the same
+// Roadmap, opened from the «i» badge. The whole screen blurs and fades to white, and the roadmap
+// slides in on the left, with no panel or cards behind it (like a chat list sidebar). Every step can carry a ClayMates character, built with the same
 // generator as the site and drawn live: one small WebGL canvas covers the list, and each
 // character is rendered into the box of its step (scissor + viewport), so there is a single
 // GL context however many steps there are. Characters are built lazily on the first open.
@@ -128,15 +128,13 @@ export function createRoadmap() {
     <div class="rm-scrim"></div>
     <aside class="rm-drawer" role="dialog" aria-modal="true" aria-labelledby="rm-title">
       <header class="rm-head">
-        <span class="rm-grab" aria-hidden="true"></span>
         <h2 id="rm-title">Roadmap</h2>
         <button class="rm-close" type="button" aria-label="Close roadmap">${ICONS.close}</button>
       </header>
       <div class="rm-body">
         <div class="rm-scroll">
           <section class="rm-love rm-anim">
-            <span class="rm-heart">${ICONS.heart}</span>
-            <h3>Made with heart</h3>
+            <h3><span class="rm-heart">${ICONS.heart}</span>Made with heart</h3>
             <p>${nbsp('ClayMates is a passion project, built with love in spare time. It is open source, so anyone can make it better: suggest an idea or send your own improvement on GitHub.')}</p>
             <div class="rm-cta">
               <a class="rm-btn rm-btn-dark" href="${IDEA}" target="_blank" rel="noopener" data-track="idea">${ICONS.bulb}<span>Suggest an idea</span></a>
@@ -196,7 +194,7 @@ export function createRoadmap() {
     document.body.classList.add('roadmap-open');
     track('roadmap_open');
     ensureGL();
-    requestAnimationFrame(() => q('.rm-close').focus({ preventScroll: true }));
+    requestAnimationFrame(() => q('.rm-close').focus({ preventScroll: true, focusVisible: false }));
   }
   function close() {
     if (!isOpen) return;
@@ -217,14 +215,6 @@ export function createRoadmap() {
       else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
     }
   });
-  // phones: drag the sheet down by its header to close it
-  {
-    let y0 = null;
-    const head = q('.rm-head');
-    head.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') y0 = e.clientY; });
-    addEventListener('pointerup', (e) => { if (y0 != null && e.clientY - y0 > 70) close(); y0 = null; });
-  }
-
   /* ---------- characters: one GL canvas, one viewport per step ---------- */
   let gl = null;
   const pointer = { x: 0, y: 0, active: false };
