@@ -11,7 +11,7 @@ export const EMOTIONS = {
   sad:       { label: 'Sad',     icon: '😢', eyes: ['base', 'base'], open: 0.8, scale: 1, brow: -0.5, browLift: 0.03, c: -0.9, mo: 0.05, w: 0.75, smirk: 0, wavy: 0, tongue: 0, blush: 0, tear: 1 },
   angry:     { label: 'Angry',     icon: '😠', eyes: ['base', 'base'], open: 0.75, scale: 0.95, brow: 0.6, browLift: -0.02, c: -0.7, mo: 0.15, w: 0.85, smirk: 0, wavy: 0, tongue: 0, blush: 0.4 },
   sleepy:    { label: 'Sleepy',     icon: '😴', eyes: ['sleep', 'sleep'], open: 1, scale: 1, brow: -0.1, browLift: 0, c: 0.1, mo: 0.18, w: 0.45, smirk: 0, wavy: 0, tongue: 0, blush: 0.3, fx: 'z' },
-  dizzy:     { label: 'Dizzy', icon: '😵', eyes: ['x', 'x'], open: 1, scale: 1, brow: -0.2, browLift: 0.04, c: -0.2, mo: 0.25, w: 0.7, smirk: 0, wavy: 1, tongue: 0, blush: 0 },
+  dizzy:     { label: 'Dizzy', icon: '😵', eyes: ['x', 'x'], open: 1, scale: 1, brow: -0.2, browLift: 0.04, c: -0.2, mo: 0.25, w: 0.95, smirk: 0, wavy: 1, tongue: 0, blush: 0 },
 };
 
 export const POSE_KEYS = ['rootY', 'rootRotY', 'px', 'py', 'pz', 'squash', 'aZ', 'aX', 'aE', 'bZ', 'bX', 'bE', 'lA', 'lB', 'liftA', 'liftB', 'pitchA', 'pitchB', 'ground', 'swayX', 'lookX', 'lookY', 'mouth', 'blush', 'eyeOpen'];
