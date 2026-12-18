@@ -280,3 +280,9 @@ const CODE_GRADIENT = 'linear-gradient(135deg, #5b5cf0 0%, #ff3fbf 55%, #ffc531 
   raining = true;
   wake();
 });
+
+// dev server: a save in the character's code reloads only this page, so the editor's
+// main page (which swaps that code in place) is not reloaded along with it
+if (import.meta.hot) {
+  import.meta.hot.accept(['./character.js', './presets.js', './sdf.js', './animations.js'], () => location.reload());
+}
