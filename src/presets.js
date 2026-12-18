@@ -7,7 +7,7 @@ export const DEFAULTS = {
   eyes: 'dots', eyeSize: 1, eyeSpacing: 0.36, faceY: 0.55, mouth: true, mouthGap: 0.4, mouthSize: 1,
   brows: 'auto', blush: true, shine: true,
   // limbs
-  arms: 'stubby', armLength: 1, armY: 0.4, legs: 'stubby', legLength: 1, limbThick: 1,
+  arms: 'stubby', armLength: 1, armY: 0.4, legs: 'stubby', legLength: 1, limbThick: 1, armGap: 0, legGap: 0,
   // accessories
   head: 'none', eyewear: 'none', neck: 'none', accColor: '#1d1d24', glassColor: '#1d1d24', accSize: 1,
   // behaviour

@@ -145,8 +145,10 @@ const TABS = [
     { key: 'arms', type: 'iconGrid', label: 'Arms', options: [{ v: 'none', label: 'None', icon: OFF_ICON }, { v: 'stubby', label: 'Chubby', icon: OPT_ICONS.armsStubby }, { v: 'noodle', label: 'Noodles', icon: OPT_ICONS.armsNoodle }] },
     { key: 'armLength', type: 'slider', label: 'Arm length', min: 0.5, max: 2, step: 0.01, showIf: (s) => s.arms !== 'none' },
     { key: 'armY', type: 'slider', label: 'Shoulder height', min: 0.15, max: 0.75, step: 0.01, showIf: (s) => s.arms !== 'none' },
+    { key: 'armGap', type: 'slider', label: 'Arm distance from body', min: 0, max: 0.4, step: 0.01, showIf: (s) => s.arms !== 'none' },
     { key: 'legs', type: 'iconGrid', label: 'Legs', options: [{ v: 'none', label: 'None', icon: OFF_ICON }, { v: 'stubby', label: 'Chubby', icon: OPT_ICONS.legsStubby }, { v: 'thin', label: 'Thin', icon: OPT_ICONS.legsThin }] },
     { key: 'legLength', type: 'slider', label: 'Leg length', min: 0.3, max: 2.2, step: 0.01, showIf: (s) => s.legs !== 'none' },
+    { key: 'legGap', type: 'slider', label: 'Leg distance from body', min: 0, max: 0.4, step: 0.01, showIf: (s) => s.legs !== 'none' },
     { key: 'limbThick', type: 'slider', label: 'Limb thickness', min: 0.6, max: 1.6, step: 0.01, showIf: (s) => s.legs !== 'none' || s.arms !== 'none' },
   ] },
   { id: 'acc', label: 'Accessories', controls: [

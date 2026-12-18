@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { makeSDF, Surface } from './sdf.js';
 import { buildBodyGeometry } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
+import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
 import { EMOTIONS, ANIMS, POSE_KEYS, newPose, computePose } from './animations.js';
 
 const V3 = THREE.Vector3;
@@ -347,54 +348,54 @@ export class Character {
   buildArms(st) {
     this.arms = [];
     if (st.arms === 'none') return;
-    const cfg = st.arms === 'noodle' ? { r: 0.04, l1: 0.3, l2: 0.27, hand: 0.068 } : { r: 0.095, l1: 0.15, l2: 0.13, hand: 0.115 };
-    const r = cfg.r * st.limbThick, l1 = cfg.l1 * st.armLength, l2 = cfg.l2 * st.armLength, hr = cfg.hand * st.limbThick;
+    const shape = armShape(st.arms, st.limbThick, st.armLength);
+    const { r0, r1, len, radius } = shape;
     const box = this.box;
     const y = box.min.y + (box.max.y - box.min.y) * st.armY;
-    this.armRest = st.arms === "noodle" ? 0.3 : 0.5;
+    // away from the body: first out of the surface, then `gap` further, so the arm floats
+    const gap = st.armGap || 0, out = smooth(gap / 0.1);
     for (const side of [1, -1]) {
       const hit = this.surf.side(y, side);
-      const px = hit ? hit.p.x : side * 0.4;
       const shoulder = new THREE.Group();
-      shoulder.position.set(px - side * r * 0.15, y, hit ? hit.p.z * 0.5 : 0);
-      const up = this.limbMesh(new THREE.CapsuleGeometry(r, l1, 8, 16)); up.position.y = -l1 / 2;
-      const elbow = new THREE.Group(); elbow.position.y = -l1;
-      const fore = this.limbMesh(new THREE.CapsuleGeometry(r * 0.95, l2, 8, 16)); fore.position.y = -l2 / 2;
-      const hand = this.limbMesh(new THREE.SphereGeometry(hr, 24, 16)); hand.position.y = -l2 - hr * 0.25; hand.scale.set(1, 0.95, 0.85);
-      elbow.add(fore, hand);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.12, 20, 14));
-      shoulder.add(up, elbow, joint);
+      const x = (hit ? hit.p.x : side * 0.4) + side * (r0 * (1.3 * out - 0.3) + gap);
+      shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
+      const { geo, bend } = createArm(shape);
+      shoulder.add(this.limbMesh(geo));
+      // at rest the arm lies along the side: the smallest angle where the hand only touches the body
+      let rest = 0.3;
+      const clear = (a) => [0.5, 0.75, 1].every((u) => {
+        const s = len * u, r = radius(u);
+        return this.sdf(x + side * Math.sin(a) * s, y - Math.cos(a) * s, shoulder.position.z) > r * (0.7 + 0.3 * out) + gap * 0.6;
+      });
+      while (rest < 1.5 && !clear(rest)) rest += 0.04;
       this.parts.add(shoulder);
-      this.arms.push({ shoulder, elbow, side });
+      this.arms.push({ shoulder, bend, side, rest });
     }
+    // the same angle on both sides, otherwise a hand-sculpted body makes the arms look crooked
+    const rest = Math.max(...this.arms.map((a) => a.rest));
+    for (const a of this.arms) a.rest = rest;
   }
 
   buildLegs(st) {
     this.legs = []; this.legH = 0;
     if (st.legs === 'none') return;
-    const cfg = st.legs === 'thin' ? { r: 0.052, len: 0.36, foot: [0.1, 0.065, 0.15] } : { r: 0.105, len: 0.24, foot: [0.14, 0.09, 0.19] };
-    const t = st.limbThick;
-    const r = cfg.r * t;
-    const legH = cfg.len * st.legLength;
-    this.legH = legH;
+    const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
+    const stand = cfg.len * st.legLength;                 // leg length under the body
+    const gap = st.legGap || 0, out = smooth(gap / 0.1);
+    this.legH = stand + gap;
     const box = this.box;
     const hw = this.surf.halfWidth(box.min.y + Math.min(0.2, (box.max.y - box.min.y) * 0.12));
-    const hipX = Math.max(r * 1.3, Math.min(hw * 0.5, 0.36));
-    const footH = cfg.foot[1] * t;
+    const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
     for (const side of [1, -1]) {
       const hb = this.surf.bottom(side * hipX);
       const yb = hb ? hb.p.y : box.min.y;
-      const hipY = legH + (yb - box.min.y) + 0.05;
-      const hip = new THREE.Group(); hip.position.set(side * hipX, hipY, 0);
-      const len = Math.max(0.02, hipY - footH);
-      const leg = this.limbMesh(new THREE.CapsuleGeometry(r, len, 8, 16)); leg.position.y = -len / 2;
-      const foot = this.limbMesh(new THREE.SphereGeometry(1, 28, 18));
-      foot.scale.set(cfg.foot[0] * t, cfg.foot[1] * t, cfg.foot[2] * t);
-      foot.position.set(0, -hipY + footH, cfg.foot[2] * t * 0.25);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.15, 20, 14));
-      hip.add(leg, foot, joint);
+      // attached: the top is hidden inside the body; floating: the whole rounded top stays below it
+      const h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
+      const hip = new THREE.Group(); hip.position.set(side * hipX, h, 0);
+      const { geo, foot, footR, footY0 } = createLeg(st.legs, t, h);
+      hip.add(this.limbMesh(geo));
       this.legGroup.add(hip);
-      this.legs.push({ hip, side, foot: foot.position, footR: foot.scale, footY0: footH }); // foot*: used by the floor shadow
+      this.legs.push({ hip, side, foot, footR, footY0 }); // foot*: used by the floor shadow
     }
   }
 
@@ -731,9 +732,11 @@ export class Character {
     for (const arm of this.arms) {
       const a = arm.side === 1;
       const z = a ? c.aZ : c.bZ, x = a ? c.aX : c.bX, e = a ? c.aE : c.bE;
-      arm.shoulder.rotation.set(x, 0, arm.side * (this.armRest + z));
+      // raising goes from the rest angle up to the same height for every body shape
+      const lift = z > 0 ? z * (2.4 - arm.rest) / 2.1 : z;
+      arm.shoulder.rotation.set(x, 0, arm.side * (arm.rest + lift));
       const raise = clamp(z / 1.6, 0, 1);
-      arm.elbow.rotation.set(-e * (1 - raise), 0, arm.side * e * raise);
+      arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise);
     }
     for (const leg of this.legs) leg.hip.rotation.x = leg.side === 1 ? c.lA : c.lB;
 

@@ -175,7 +175,7 @@ function frameCharacter() {
   if (EMBED) {
     // small square frame: fit the whole character (headwear and arms included) with a margin
     const H = hero.baseY + hero.legH + (b.max.y - b.min.y) + (state.head !== 'none' ? 0.45 * state.accSize : 0);
-    const W = (b.max.x - b.min.x) + (state.arms !== 'none' ? 0.7 * state.armLength : 0.2);
+    const W = (b.max.x - b.min.x) + (state.arms !== 'none' ? 0.7 * state.armLength + 2 * state.armGap : 0.2);
     const half = Math.max(H, W / Math.max(camera.aspect, 0.01)) * 0.6;
     const d = half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const dir = camera.position.clone().sub(controls.target).normalize();

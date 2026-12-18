@@ -11,6 +11,7 @@ A browser-based maker for cute, chunky 3D characters. Pick a shape, material, fa
 - **10 body shapes**: ball, drop, bean, cube, triangle, pin, heart, cloud, star, ghost. Every shape is an SDF (signed distance field), so it can be reshaped smoothly: width, height, depth, taper and a "hand-sculpted" wobble.
 - **4 materials**: matte, glossy, glow (two-colour gradient with a soft halo) and plush (real fur via shell rendering).
 - **Soft shadow** under the character that follows its steps and jumps; it can be switched off and is kept in exports.
+- **Arms and legs** are single smooth shapes that lie along the body; both can be moved away from it so they float.
 - **Face**: 5 eye styles, brows, mouth, blush, eye shine; the eyes follow the cursor and blink.
 - **11 emotions** with smooth transitions, from happy and silly to sleepy and dizzy.
 - **15 animations**: idle, bounce, wave, dance, walk, spin, nod, nope, look around, talk, cheer, jelly, shy, float, sleep.
@@ -30,7 +31,7 @@ Open http://localhost:5173.
 Saved changes show up in the open page on their own, without refreshing:
 
 - CSS is swapped live.
-- Changes to the character code (`character.js`, `sdf.js`, `mesher.js`, `materials.js`, `animations.js`), the settings panel (`ui.js`), the presets, the glow halo, the shadow (`shadow.js`), the roadmap (`roadmap.js`) and the «i» badge (`about.js`) are swapped into the running page. The character rebuilds in place and keeps its settings, the camera angle and the panel.
+- Changes to the character code (`character.js`, `limbs.js`, `sdf.js`, `mesher.js`, `materials.js`, `animations.js`), the settings panel (`ui.js`), the presets, the glow halo, the shadow (`shadow.js`), the roadmap (`roadmap.js`) and the «i» badge (`about.js`) are swapped into the running page. The character rebuilds in place and keeps its settings, the camera angle and the panel.
 - Any other file reloads the page by itself, and it comes back as it was: same character, camera angle, panel tab and scroll, the roadmap still open if it was, and no intro animation.
 
 - Production build: `npm run build` (output in `dist/`).
