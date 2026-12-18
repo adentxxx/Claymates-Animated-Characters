@@ -23,44 +23,68 @@ const IDEA = `${REPO}/issues/new?labels=idea&title=${encodeURIComponent('Idea: '
 
 const STATUS = {
   done: 'Done',
-  now: 'In progress',
-  next: 'Up next',
   idea: 'Your ideas',
 };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = (d) => { const [y, m, day] = d.split('-').map(Number); return `${MONTHS[m - 1]} ${day}, ${y}`; };
 
-export const ROADMAP = [
+// What has been made and improved on the site. The «Your ideas» block always comes first;
+// the done steps follow from the oldest to the newest, so add a new step at the END of DONE.
+const IDEAS = {
+  status: 'idea', title: 'Your idea goes here',
+  text: 'Open an issue or send a pull request on GitHub. The best ideas land on this roadmap, with your character next to them.',
+  character: { shape: 'ghost', color: '#f4efe6', eyes: 'googly', eyeSize: 1.15, head: 'party', accColor: '#ff3fbf', emotion: 'surprised', anim: 'look' },
+  link: { href: IDEA, label: 'Suggest an idea' },
+};
+const DONE = [
   {
-    status: 'done', title: 'Character maker',
-    text: '10 shapes, 4 materials, 11 emotions and 15 animations: everything you can play with right now.',
+    date: '2026-11-22', title: 'Character maker',
+    text: '10 body shapes, 4 materials, 11 emotions, 15 animations, accessories and 9 ready-made characters.',
     character: 'Cubey',
   },
   {
-    status: 'done', title: 'PNG, video and embed',
-    text: 'Transparent PNG, seamless looping WebM and MP4, and an iframe to put your character on any site.',
+    date: '2026-11-23', title: 'New settings panel',
+    text: 'Icon grids for every option, bigger colour swatches, jelly tabs and a settings sheet on phones.',
     character: 'Designer',
   },
   {
-    status: 'now', title: 'Open roadmap',
-    text: 'This page: a place to see where ClayMates is heading and to bring your own ideas.',
+    date: '2026-11-23', title: 'Pop-in intro',
+    text: 'The character pops in at the centre of the screen, then the panel and buttons come in around it.',
     character: { ...PRESETS.find((p) => p.name === 'Sprout').st, anim: 'wave' },
   },
   {
-    status: 'next', title: 'More shapes and outfits',
-    text: 'New bodies, hats and clothes. Tell us which ones you would like to see first.',
+    date: '2026-11-23', title: 'Embed on your site',
+    text: 'Copy an iframe code and your character plays its animation on any website, on a transparent background.',
+    character: 'Toaster',
+  },
+  {
+    date: '2026-11-24', title: 'Hi-res exports and glow',
+    text: 'Square PNG 2048 × 2048, looping WebM and MP4 at 1440 × 1440, and a soft halo for the glow material.',
+    character: 'Skglypa',
+  },
+  {
+    date: '2026-11-24', title: 'English and claymates.fun',
+    text: 'The whole site speaks English now and lives on its own domain.',
     character: 'Promoter',
   },
   {
-    status: 'next', title: 'Character gallery',
-    text: 'Browse characters made by other people and remix any of them in one click.',
+    date: '2026-11-24', title: 'A 404 page to play with',
+    text: 'Lost? Random characters rain down and pile up around a big 404.',
+    character: 'Backender',
+  },
+  {
+    date: '2026-11-24', title: 'Smooth video export',
+    text: 'Videos are recorded frame by frame, so every clip loops perfectly, even on slower devices.',
     character: 'Rapper',
   },
   {
-    status: 'idea', title: 'Your idea goes here',
-    text: 'Open an issue or send a pull request on GitHub. The best ideas land on this roadmap, with your character next to them.',
-    character: { shape: 'ghost', color: '#f4efe6', eyes: 'googly', eyeSize: 1.15, head: 'party', accColor: '#ff3fbf', emotion: 'surprised', anim: 'look' },
-    link: { href: IDEA, label: 'Suggest an idea' },
+    date: '2026-12-15', title: 'Roadmap',
+    text: 'This page: everything made on ClayMates so far, and a place to bring your own ideas.',
+    character: 'Melon',
   },
-];
+].map((it) => ({ ...it, status: 'done' }));
+
+export const ROADMAP = [IDEAS, ...DONE];
 
 /* ---------- characters ---------- */
 function resolveCharacter(c) {
@@ -127,7 +151,7 @@ export function createRoadmap() {
                 <div class="rm-card">
                   ${it.st ? '<div class="rm-char" aria-hidden="true"><i></i></div>' : ''}
                   <div class="rm-text">
-                    <span class="rm-status">${STATUS[it.status] || it.status}</span>
+                    <span class="rm-meta"><span class="rm-status">${STATUS[it.status] || it.status}</span>${it.date ? `<time datetime="${it.date}">${fmtDate(it.date)}</time>` : ''}</span>
                     <h3>${nbsp(it.title)}</h3>
                     <p>${nbsp(it.text)}</p>
                     ${it.link ? `<a class="rm-link" href="${it.link.href}" target="_blank" rel="noopener" data-track="idea">${it.link.label}${ICONS.arrow}</a>` : ''}
