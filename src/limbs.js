@@ -89,6 +89,8 @@ const LEGS = {
 export const legShape = (kind) => LEGS[kind] || LEGS.stubby;
 
 // Origin at the hip, sole at y = -height. `forward` is how far the toes stick out.
+// step(y, z, pitch) moves the foot: the foot itself stays rigid and the shaft stretches between
+// it and the hip, so the sole can lie flat on the floor while the body moves above it.
 export function createLeg(kind, thick, height) {
   const c = legShape(kind);
   const r = c.r * thick, fx = c.foot[0] * thick, fz = c.foot[1] * thick, forward = fz * 0.22;
@@ -109,8 +111,32 @@ export function createLeg(kind, thick, height) {
   });
   pos.setXYZ(pos.count - 1, 0, dome, 0);
   geo.computeVertexNormals();
-  geo.setAttribute('rest', pos);
-  const footY = min(sole * 1.4, height);
-  return { geo, dome, foot: { y: footY - height, z: forward }, footR: { x: fx, z: fz }, footY0: footY };
+  const rest = pos.clone();
+  geo.setAttribute('rest', rest);
+  const hold = min(ankle * 0.6, height * 0.6);         // the rigid part, up from the sole
+  const weight = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = min(1, max(0, 1 - (rest.getY(i) + height - hold) / (height - hold)));
+    weight[i] = 0.5 * k + 0.5 * smooth(k);
+  }
+  const toe = forward + fz - sole * 0.6, heel = forward - fz + sole * 0.6;   // where the rounded sole touches
+  let key = '';
+  function step(y, z, pitch) {
+    const id = y.toFixed(4) + '|' + z.toFixed(4) + '|' + pitch.toFixed(3);
+    if (id === key) return;
+    key = id;
+    const cp = cos(pitch), sp = sin(pitch);
+    for (let i = 0; i < pos.count; i++) {
+      const w = weight[i], ry = rest.getY(i) + height, rz = rest.getZ(i);
+      pos.setY(i, ry - height + w * (ry * cp - rz * sp - ry + y));
+      pos.setZ(i, rz + w * (ry * sp + rz * cp - rz + z));
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+  }
+  // how far a tilted foot reaches below its own ankle line
+  const reach = (pitch) => max(0, toe * sin(pitch), heel * sin(pitch));
+  return { geo, step, reach, forward, footR: { x: fx, z: fz } };
 }
 export { smooth };

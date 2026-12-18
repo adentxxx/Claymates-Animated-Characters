@@ -399,6 +399,12 @@ export class Character {
 
   buildLegs(st) {
     this.legs = []; this.legH = 0;
+    // half sizes of the underside: a leaning body must not dip an edge into the floor
+    {
+      const b = this.box, y = b.min.y + (b.max.y - b.min.y) * 0.06;
+      const k = Math.min(1, this.surf.halfWidth(y) / ((b.max.x - b.min.x) / 2));
+      this.under = { x: this.surf.halfWidth(y), z: (b.max.z - b.min.z) / 2 * k };
+    }
     if (st.legs === 'none') return;
     const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
     // leg length under the body (a furry belly hangs lower and would hide short legs)
@@ -416,10 +422,11 @@ export class Character {
       // attached: the top is hidden inside the body; floating: the whole rounded top stays below it
       const h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
       const hip = new THREE.Group(); hip.position.set(side * hipX, h + furry, 0);
-      const { geo, foot, footR, footY0 } = createLeg(st.legs, t, h);
+      const { geo, step, reach, forward, footR } = createLeg(st.legs, t, h);
       this.addLimb(hip, geo, 'leg', thin);
       this.legGroup.add(hip);
-      this.legs.push({ hip, side, foot, footR, footY0: footY0 + furry }); // foot*: used by the floor shadow
+      // up, z: where the foot is (height over the floor, forward), updated every frame and used by the shadow
+      this.legs.push({ hip, side, h, step, reach, forward, footR, up: 0, z: forward });
     }
   }
 
@@ -749,7 +756,8 @@ export class Character {
     /* apply skeleton */
     this.root.position.y = this.baseY + c.rootY;
     this.root.rotation.y = c.rootRotY;
-    this.pelvis.position.y = this.legH;
+    const dip = Math.abs(Math.sin(c.pz)) * this.under.x + Math.abs(Math.sin(c.px)) * this.under.z;
+    this.pelvis.position.set(c.swayX, this.legH + Math.max(0, dip - this.legH - c.rootY), 0);
     this.pelvis.rotation.set(c.px, c.py, c.pz);
     const s = Math.max(0.5, c.squash);
     this.squash.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
@@ -762,7 +770,17 @@ export class Character {
       const raise = clamp(z / 1.6, 0, 1);
       arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise);
     }
-    for (const leg of this.legs) leg.hip.rotation.x = leg.side === 1 ? c.lA : c.lB;
+    for (const leg of this.legs) {
+      const A = leg.side === 1, a = A ? c.lA : c.lB, free = 1 - c.ground;
+      const pitch = (A ? c.pitchA : c.pitchB) + a * free;
+      // c.ground keeps the feet down while the body bobs; in a jump they go up with it
+      const y = (A ? c.liftA : c.liftB) * Math.min(0.11, leg.h * 0.4) - c.rootY * c.ground + leg.h * (1 - Math.cos(a)) * free;
+      const down = leg.reach(pitch);                     // the lowest point of the tilted foot never goes under the floor
+      const fy = Math.max(y, down - c.rootY), fz = -leg.h * Math.sin(a);
+      leg.step(fy, fz, pitch);
+      leg.up = Math.max(0, c.rootY + fy - down);
+      leg.z = leg.forward + fz;
+    }
 
     /* face */
     this.updateEyes(st, c, blinkK * c.eyeOpen, t);

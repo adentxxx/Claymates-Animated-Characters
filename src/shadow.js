@@ -59,7 +59,7 @@ export function createShadow() {
       if (!mesh.visible) return;
       const { box, root, pelvis } = hero;
       const s = root.scale.x;                                    // the intro pops the character in
-      mesh.position.set(root.position.x, hero.baseY + 0.002, root.position.z);
+      mesh.position.set(root.position.x, hero.baseY, root.position.z);
       mesh.rotation.y = root.rotation.y;
       mesh.scale.setScalar(Math.max(s, 0.001));
       // a hint of the body colour, as if light bounced off the clay
@@ -69,7 +69,7 @@ export function createShadow() {
       const H = box.max.y - box.min.y, hw = (box.max.x - box.min.x) / 2, hd = (box.max.z - box.min.z) / 2;
       const sq = hero.squash.scale.x;
       const gap = up + hero.legH;                                // from the floor to the belly
-      const x = (box.max.x + box.min.x) / 2 - Math.sin(pelvis.rotation.z) * H * 0.35;
+      const x = pelvis.position.x + (box.max.x + box.min.x) / 2 - Math.sin(pelvis.rotation.z) * H * 0.35;
       const z = (box.max.z + box.min.z) / 2 + Math.sin(pelvis.rotation.x) * H * 0.35;
       const k = glow ? 0.6 : 1;
       const wide = 1.42 + 0.25 * gap;
@@ -78,13 +78,9 @@ export function createShadow() {
       for (let i = 0; i < 2; i++) {
         const leg = hero.legs[i];
         if (!leg) { spot(2 + i, 0, 0, 1, 1, 0); continue; }
-        // the foot swings around the hip
-        const a = leg.hip.rotation.x, { y: fy, z: fz } = leg.foot;
-        const footY = leg.hip.position.y + fy * Math.cos(a) - fz * Math.sin(a);
-        const footZ = leg.hip.position.z + fy * Math.sin(a) + fz * Math.cos(a);
-        const lift = up + Math.max(0, footY - leg.footY0);
-        const r = 1 + 1.2 * lift;
-        spot(2 + i, leg.hip.position.x, footZ, leg.footR.x * 1.7 * r, leg.footR.z * 1.6 * r, k * 0.42 * Math.exp(-4 * lift));
+        // tight and dark under a standing foot, wide and faint under a lifted one
+        const r = 1 + 2 * leg.up;
+        spot(2 + i, leg.hip.position.x, leg.z, leg.footR.x * 1.6 * r, leg.footR.z * 1.5 * r, k * 0.5 * Math.exp(-7 * leg.up));
       }
     },
   };

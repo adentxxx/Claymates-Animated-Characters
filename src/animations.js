@@ -14,7 +14,7 @@ export const EMOTIONS = {
   dizzy:     { label: 'Dizzy', icon: '😵', eyes: ['x', 'x'], open: 1, scale: 1, brow: -0.2, browLift: 0.04, c: -0.2, mo: 0.25, w: 0.7, smirk: 0, wavy: 1, tongue: 0, blush: 0 },
 };
 
-export const POSE_KEYS = ['rootY', 'rootRotY', 'px', 'py', 'pz', 'squash', 'aZ', 'aX', 'aE', 'bZ', 'bX', 'bE', 'lA', 'lB', 'lookX', 'lookY', 'mouth', 'blush', 'eyeOpen'];
+export const POSE_KEYS = ['rootY', 'rootRotY', 'px', 'py', 'pz', 'squash', 'aZ', 'aX', 'aE', 'bZ', 'bX', 'bE', 'lA', 'lB', 'liftA', 'liftB', 'pitchA', 'pitchB', 'ground', 'swayX', 'lookX', 'lookY', 'mouth', 'blush', 'eyeOpen'];
 
 export function newPose() {
   const p = {};
@@ -26,6 +26,21 @@ export function newPose() {
 const TAU = Math.PI * 2;
 const { sin, cos, abs, exp, max } = Math;
 const ease = (x) => x * x * (3 - 2 * x);
+
+// One foot of a walk, u = 0..1 over two steps: the heel lands in front, the sole stays on the
+// floor and travels back at a steady speed, the foot rolls over the toes and swings forward.
+const STANCE = 0.6;
+function footstep(u) {
+  u = ((u % 1) + 1) % 1;
+  const roll = 0.55, land = -0.3;                    // toe-off and heel-strike tilt
+  if (u < STANCE) {
+    const off = max(0, (u - (STANCE - 0.2)) / 0.2);
+    return { z: 1 - (2 * u) / STANCE, lift: 0, pitch: land * (1 - ease(Math.min(1, u / 0.1))) + roll * off * off };
+  }
+  const v = (u - STANCE) / (1 - STANCE), m = (-2 * (1 - STANCE)) / STANCE;   // same speed at both ends as on the floor
+  const z = -1 + 2 * ease(v) + m * (v * (1 - v) * (1 - v) - v * v * (1 - v));
+  return { z, lift: sin(Math.PI * v) ** 2, pitch: roll + (land - roll) * ease(v) };
+}
 
 // Every animation is periodic: all its motions repeat exactly after `period` seconds
 // (at speed 1), so an exported video loops without a seam.
@@ -95,20 +110,30 @@ export function computePose(name, t, p) {
       p.squash = 1 - 0.07 * abs(b);
       p.aZ = 1.3 + 0.9 * sin(f); p.bZ = 1.3 - 0.9 * sin(f);
       p.aE = 0.8; p.bE = 0.8;
-      p.lA = -0.3 * max(0, b); p.lB = -0.3 * max(0, -b);
+      // the weight goes from foot to foot: one stands while the other comes off the floor
+      p.ground = 1; p.swayX = -0.05 * b;
+      p.lA = -0.2 * max(0, b); p.lB = -0.2 * max(0, -b);
+      p.liftA = max(0, b) ** 2; p.liftB = max(0, -b) ** 2;
+      p.pitchA = 0.25 * max(0, b) ** 2; p.pitchB = 0.25 * max(0, -b) ** 2;
       p.lookX = -0.5 * b;
       p.fx = 'note';
       break;
     }
     case 'walk': {
-      const f = w * t;
-      p.lA = 0.55 * sin(f); p.lB = -0.55 * sin(f);
-      p.aX = -0.55 * sin(f); p.bX = 0.55 * sin(f);
-      p.aE = 0.25; p.bE = 0.25;
-      p.rootY = 0.045 * abs(cos(f));
-      p.pz = 0.06 * sin(f);
+      const f = w * t, A = footstep(ph), B = footstep(ph + 0.5);
+      p.ground = 1;
+      p.lA = -0.55 * A.z; p.lB = -0.55 * B.z;
+      p.liftA = A.lift; p.liftB = B.lift; p.pitchA = A.pitch; p.pitchB = B.pitch;
+      // the body is lowest when both feet are down and rises over the standing leg, leaning onto it
+      const over = cos(f - 0.3 * TAU), spread = cos(f - 0.05 * TAU), bob = cos(2 * (f - 0.07 * TAU));
+      p.rootY = 0.045 * (0.5 - 0.5 * bob);
+      p.squash = 1 - 0.035 * bob;
+      p.swayX = 0.045 * over;
+      p.pz = -0.055 * over;
+      p.py = 0.08 * spread;
       p.px = 0.05;
-      p.squash = 1 + 0.03 * cos(2 * f);
+      p.aX = 0.55 * spread; p.bX = -0.55 * spread;
+      p.aE = 0.25; p.bE = 0.25;
       break;
     }
     case 'spin': {
