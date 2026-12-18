@@ -13,6 +13,8 @@ const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (x) => x * x * (3 - 2 * x);
 const FACE_KEYS = ['open', 'scale', 'brow', 'browLift', 'c', 'mo', 'w', 'smirk', 'wavy', 'tongue', 'blush'];
 
+const furLength = (thin) => (thin ? 0.03 : 0.045);   // shorter than on the body: limbs are small
+
 function mesh(geo, mat) {
   return new THREE.Mesh(geo, mat);
 }
@@ -105,6 +107,7 @@ export class Character {
     this.ptr = { x: 0, y: 0 };
     this.baseY = 0;
     this.legH = 0;
+    this.armFur = []; this.legFur = [];
     this.arms = []; this.legs = []; this.eyes = []; this.brows = []; this.blushes = [];
     this.mouthKey = '';
     this.browVis = 0;
@@ -146,7 +149,7 @@ export class Character {
   syncBounds(geo) {
     const bb = geo.boundingBox;
     const c = bb.getCenter(new V3());
-    for (const mat of [this.bodyMat, this.limbMat, this.partMat]) {
+    for (const mat of [this.bodyMat, this.armMat, this.legMat, this.partMat]) {
       const u = mat && (mat.userData.uniforms || mat.uniforms);
       if (u && u.uYmin) { u.uYmin.value = bb.min.y; u.uYmax.value = bb.max.y; }
     }
@@ -155,11 +158,18 @@ export class Character {
   applyMaterial(st) {
     const kind = normalizeMaterial(st.material);
     this.kind = kind;
-    for (const m of [this.bodyMat, this.limbMat, this.partMat]) m && m.dispose();
+    for (const m of [this.bodyMat, this.armMat, this.legMat, this.partMat, ...this.armFur, ...this.legFur]) m && m.dispose();
     for (const s of this.furGroup.children) s.material.dispose();
     this.bodyMat = createBodyMaterial(kind, st.color, true, st.color2);
     this.partMat = createBodyMaterial(kind, st.color, false, st.color2);
-    this.limbMat = createBodyMaterial(kind, st.limbSame ? st.color : st.limbColor, false, st.color2);
+    // arms and legs: the body's material unless they have their own
+    const limbColor = st.limbSame ? st.color : st.limbColor;
+    const own = (k) => (k && k !== 'same' ? normalizeMaterial(k) : kind);
+    const armKind = own(st.armMat), legKind = own(st.legMat);
+    const fur = (k) => (k === 'plush' ? createFurShells(limbColor, { count: 12, length: 0.045, density: 110, limb: true }) : []);
+    this.armMat = createBodyMaterial(armKind, limbColor, false, st.color2);
+    this.legMat = createBodyMaterial(legKind, limbColor, false, st.color2);
+    this.armFur = fur(armKind); this.legFur = fur(legKind);
     this.bodyMesh.material = this.bodyMat;
     this.faceOff = kind === 'plush' ? 0.05 : 0;
     const geo = this.bodyMesh.geometry;
@@ -175,7 +185,8 @@ export class Character {
 
     if (this.box) this.syncBounds(geo);
     const fix = (o) => {
-      if (o.userData.mat === 'limb') o.material = this.limbMat;
+      if (o.userData.mat === 'arm') o.material = this.armMat;
+      if (o.userData.mat === 'leg') o.material = this.legMat;
       if (o.userData.mat === 'part') o.material = this.partMat;
     };
     this.parts.traverse(fix);
@@ -200,7 +211,17 @@ export class Character {
     this.legGroup.traverse(visit);
   }
 
-  limbMesh(geo) { const m = mesh(geo, this.limbMat); m.userData.mat = 'limb'; return m; }
+  // an arm or a leg ('arm' | 'leg') with its fur, if it has any
+  addLimb(group, geo, which, thin) {
+    const m = mesh(geo, which === 'arm' ? this.armMat : this.legMat);
+    m.userData.mat = which;
+    group.add(m);
+    const shells = which === 'arm' ? this.armFur : this.legFur;
+    for (const s of shells) {
+      s.userData.uniforms.uLen.value = furLength(thin);
+      group.add(mesh(geo, s));
+    }
+  }
   partMesh(geo) { const m = mesh(geo, this.partMat); m.userData.mat = 'part'; return m; }
 
   buildParts(st) {
@@ -360,7 +381,7 @@ export class Character {
       const x = (hit ? hit.p.x : side * 0.4) + side * (r0 * (1.3 * out - 0.3) + gap);
       shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
       const { geo, bend } = createArm(shape);
-      shoulder.add(this.limbMesh(geo));
+      this.addLimb(shoulder, geo, 'arm', st.arms === 'noodle');
       // at rest the arm lies along the side: the smallest angle where the hand only touches the body
       let rest = 0.3;
       const clear = (a) => [0.5, 0.75, 1].every((u) => {
@@ -380,9 +401,12 @@ export class Character {
     this.legs = []; this.legH = 0;
     if (st.legs === 'none') return;
     const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
-    const stand = cfg.len * st.legLength;                 // leg length under the body
+    // leg length under the body (a furry belly hangs lower and would hide short legs)
+    const stand = cfg.len * st.legLength + (this.kind === 'plush' ? 0.05 : 0);
     const gap = st.legGap || 0, out = smooth(gap / 0.1);
-    this.legH = stand + gap;
+    const thin = st.legs === 'thin';
+    const furry = this.legFur.length ? furLength(thin) * 0.7 : 0;   // the fur under the sole stands on the floor
+    this.legH = stand + gap + furry;
     const box = this.box;
     const hw = this.surf.halfWidth(box.min.y + Math.min(0.2, (box.max.y - box.min.y) * 0.12));
     const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
@@ -391,11 +415,11 @@ export class Character {
       const yb = hb ? hb.p.y : box.min.y;
       // attached: the top is hidden inside the body; floating: the whole rounded top stays below it
       const h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
-      const hip = new THREE.Group(); hip.position.set(side * hipX, h, 0);
+      const hip = new THREE.Group(); hip.position.set(side * hipX, h + furry, 0);
       const { geo, foot, footR, footY0 } = createLeg(st.legs, t, h);
-      hip.add(this.limbMesh(geo));
+      this.addLimb(hip, geo, 'leg', thin);
       this.legGroup.add(hip);
-      this.legs.push({ hip, side, foot, footR, footY0 }); // foot*: used by the floor shadow
+      this.legs.push({ hip, side, foot, footR, footY0: footY0 + furry }); // foot*: used by the floor shadow
     }
   }
 

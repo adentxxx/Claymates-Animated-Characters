@@ -122,7 +122,7 @@ function draw() {
 
 /* ---------------- rebuild pipeline ---------------- */
 const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed']);
-const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor']);
+const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor', 'armMat', 'legMat']);
 const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow', 'shadow']);
 const SCENE_KEYS = new Set();
 const pending = { mesh: null, mat: false, parts: false, scene: false };

@@ -101,6 +101,10 @@ const MATERIAL_ICONS = {
   plush: '<path stroke-linejoin="round" stroke-width="1.6" d="M33.2 20.0 L31.1 22.5 L31.9 25.7 L28.9 27.1 L28.2 30.3 L24.9 30.3 L22.9 32.9 L20.0 31.4 L17.1 32.9 L15.1 30.3 L11.8 30.3 L11.1 27.1 L8.1 25.7 L8.9 22.5 L6.8 20.0 L8.9 17.5 L8.1 14.3 L11.1 12.9 L11.8 9.7 L15.1 9.7 L17.1 7.1 L20.0 8.6 L22.9 7.1 L24.9 9.7 L28.2 9.7 L28.9 12.9 L31.9 14.3 L31.1 17.5Z"/>',
 };
 
+// arms and legs can take any material, or follow the body
+const SAME_ICON = '<circle cx="20" cy="20" r="12.5" fill="none" stroke-width="3"/><path d="M14.5 17h11M14.5 23h11" fill="none" stroke-width="3" stroke-linecap="round"/>';
+const LIMB_MATERIALS = [{ v: 'same', label: 'As body', icon: SAME_ICON }, ...Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' }))];
+
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
 const TABS = [
@@ -118,8 +122,10 @@ const TABS = [
   { id: 'material', label: 'Material', controls: [
     { key: 'material', type: 'iconGrid', options: Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' })) },
     { key: 'color', type: 'color', label: 'Body color', palette: PALETTE },
-    { key: 'color2', type: 'color', label: 'Second gradient color', palette: PALETTE, showIf: (s) => s.material === 'glow' },
-    { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body' },
+    { key: 'color2', type: 'color', label: 'Second gradient color', palette: PALETTE, showIf: (s) => s.material === 'glow' || (s.arms !== 'none' && s.armMat === 'glow') || (s.legs !== 'none' && s.legMat === 'glow') },
+    { key: 'armMat', type: 'iconGrid', label: 'Arm material', options: LIMB_MATERIALS, showIf: (s) => s.arms !== 'none' },
+    { key: 'legMat', type: 'iconGrid', label: 'Leg material', options: LIMB_MATERIALS, showIf: (s) => s.legs !== 'none' },
+    { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body color' },
     { key: 'limbColor', type: 'color', label: 'Arm and leg color', palette: PALETTE, showIf: (s) => !s.limbSame },
     { key: 'shadow', type: 'toggle', label: 'Shadow' },
   ] },

@@ -78,6 +78,7 @@ export function createArm(shape) {
     geo.computeBoundingSphere(); geo.computeBoundingBox();
   }
   bend(0, 0);
+  geo.setAttribute('rest', pos.clone());            // where the fur grows from
   return { geo, bend };
 }
 
@@ -108,6 +109,7 @@ export function createLeg(kind, thick, height) {
   });
   pos.setXYZ(pos.count - 1, 0, dome, 0);
   geo.computeVertexNormals();
+  geo.setAttribute('rest', pos);
   const footY = min(sole * 1.4, height);
   return { geo, dome, foot: { y: footY - height, z: forward }, footR: { x: fx, z: fz }, footY0: footY };
 }
