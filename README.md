@@ -14,7 +14,7 @@ A browser-based maker for cute, chunky 3D characters. Pick a shape, material, fa
 - **11 emotions** with smooth transitions, from happy and silly to sleepy and dizzy.
 - **15 animations**: idle, bounce, wave, dance, walk, spin, nod, nope, look around, talk, cheer, jelly, shy, float, sleep.
 - **Accessories**: beret, cap, party hat, crown, halo, bow, sprout, antenna, bunny and cat ears; three kinds of glasses; tie, bow tie, scarf. Ears, antennas and sprouts sway with inertia.
-- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 as WebM (transparent) or MP4, a shareable link (the whole character lives in the URL) and **Export code**: a ready-to-paste HTML `<iframe>` or React component that puts the animated character on any website (fixed size or fluid), plus the raw settings as JSON.
+- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 as WebM (transparent) or MP4, a shareable link (the whole character lives in the URL) and **Export code**: a ready-to-paste HTML `<iframe>` or React component that puts the animated character on any website (fluid: it fills the width of its container), plus the raw settings as JSON.
 - 9 ready-made characters and a "Random" button.
 
 ## Run locally
@@ -48,4 +48,4 @@ Saved changes show up in the open page on their own, without refreshing:
 | `src/ui.js`, `src/presets.js` | Settings panel and ready-made characters |
 | `src/main.js` | Renderer, camera, exports, URL state |
 | `src/roadmap.js`, `src/roadmap.css` | Roadmap (opens from the «i» badge). Edit `DONE` to change the steps (oldest first, add new ones at the end; the «Your ideas» block always comes first); each step can show a character: a preset name, a share link from the site or a settings object |
-| `src/embedmodal.js` | “Export code” dialog: HTML / React embed code and JSON settings |
+| `src/embedmodal.js` | “Export code” dialog: HTML / React embed code and JSON settings, with line numbers and syntax highlighting |
