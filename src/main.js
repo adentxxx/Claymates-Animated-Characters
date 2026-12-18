@@ -264,7 +264,7 @@ const exportMenu = createActionMenu(document.getElementById('export-menu'), [
   { id: 'webm', label: 'Download WebM video', icon: ICON.video },
   { id: 'mp4', label: 'Download MP4 video', icon: ICON.video },
   { id: 'link', label: 'Copy link', icon: ICON.link },
-  { id: 'embed', label: 'Export code', icon: ICON.embed, soon: true }, // enabled once the site is published
+  { id: 'embed', label: 'Export code', icon: ICON.embed },
 ], { trigger: stageBar.actionEl, up: true, onSoon: (id) => track('soon_click', { item: id }), onRun: (id) => ({ png: exportPNG, webm: () => exportVideo('webm'), mp4: () => exportVideo('mp4'), link: copyLink, embed: () => embedModal.open() })[id]() });
 // cookie consent: shown once the intro is over, only while the visitor hasn't chosen
 const privacyModal = ANALYTICS_AVAILABLE && !EMBED ? createPrivacyModal() : null;
@@ -279,9 +279,11 @@ createAbout(document.getElementById('about'), {
 });
 
 const embedModal = createEmbedModal({
-  getUrl: () => `${location.origin}${location.pathname}?embed#${encodeState()}`,
+  getHash: encodeState,
+  getConfig: () => { const c = {}; for (const k in DEFAULTS) c[k] = state[k]; return c; },
   getTitle: () => 'ClayMates animated character',
   toast,
+  onCopy: (p) => track('export_code', p),
 });
 
 // Exports are square and rendered at a fixed, doubled resolution (independent of the window).

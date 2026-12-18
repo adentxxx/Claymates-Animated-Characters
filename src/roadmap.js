@@ -78,7 +78,12 @@ const DONE = [
     character: 'Rapper',
   },
   {
-    date: '2026-12-15', title: 'Roadmap',
+    date: '2026-12-18', title: 'Export code',
+    text: 'Take your character to your own project as an HTML iframe, a React component or JSON settings.',
+    character: { shape: 'heart', color: '#3d7bff', eyes: 'googly', head: 'cap', accColor: '#ffc531', eyewear: 'sun', anim: 'dance' },
+  },
+  {
+    date: '2026-12-18', title: 'Roadmap',
     text: 'This page: everything made on ClayMates so far, and a place to bring your own ideas.',
     character: 'Melon',
   },
