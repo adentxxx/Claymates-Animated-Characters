@@ -229,7 +229,13 @@ function blushAlpha() {
 
 /* Face & accessory materials */
 export function createFaceMaterials() {
+  // flat pieces are paint, not clay: no gloss; the offset keeps them clear of the body they lie on
+  const paint = (color, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return {
+    flatInk: paint(0x15151c), flatWhite: paint(0xfafafa), flatPink: paint(0xff3d6e),
+    flatShine: new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    // clay cords (mouth, brows, line eyes): satin, sharp highlights made them look hollow
+    cord: new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 0.5, envMapIntensity: 0.7 }),
     black: new THREE.MeshPhysicalMaterial({ color: 0x15151c, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
     white: new THREE.MeshPhysicalMaterial({ color: 0xfafafa, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
     shine: new THREE.MeshBasicMaterial({ color: 0xffffff }),

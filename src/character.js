@@ -4,6 +4,7 @@ import { makeSDF, Surface } from './sdf.js';
 import { buildBodyGeometry } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
 import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
+import { FaceMap, Decal, oval, pill, heart as flatHeart, arc, flatMouthGeometry, layFlatMouth, cordMouthGeometry, layCordMouth } from './face.js';
 import { EMOTIONS, ANIMS, POSE_KEYS, newPose, computePose } from './animations.js';
 
 const V3 = THREE.Vector3;
@@ -143,6 +144,7 @@ export class Character {
     this.sdf = sdf;
     this.box = geo.boundingBox.clone();
     this.surf = new Surface(sdf, this.box);
+    this.faceMap = new FaceMap(this.surf);
     this.local.position.y = -this.box.min.y;
   }
 
@@ -172,6 +174,7 @@ export class Character {
     this.armFur = fur(armKind); this.legFur = fur(legKind);
     this.bodyMesh.material = this.bodyMat;
     this.faceOff = kind === 'plush' ? 0.05 : 0;
+    this.flatOff = kind === 'plush' ? 0.066 : 0.004;      // flat pieces lie on the tips of the fur
     const geo = this.bodyMesh.geometry;
 
     this.furGroup.clear();
@@ -179,9 +182,9 @@ export class Character {
 
     // face ink: tinted strokes for the glow look, near-black otherwise
     const ink = kind === 'glow' ? new THREE.Color(st.color).lerp(new THREE.Color(st.color2), 0.3).multiplyScalar(0.55) : new THREE.Color(0x15151c);
-    this.fm.black.color.copy(ink);
+    this.fm.black.color.copy(ink); this.fm.flatInk.color.copy(ink); this.fm.cord.color.copy(ink);
     this.fm.mouth.color.copy(kind === 'glow' ? ink : new THREE.Color(0x3b1422));
-    this.fm.black.transparent = kind === 'glow'; this.fm.black.opacity = kind === 'glow' ? 0.85 : 1;
+    for (const m of [this.fm.black, this.fm.flatInk, this.fm.cord]) { m.transparent = kind === 'glow'; m.opacity = kind === 'glow' ? 0.85 : 1; }
 
     if (this.box) this.syncBounds(geo);
     const fix = (o) => {
@@ -247,9 +250,38 @@ export class Character {
     this.syncTransmission();
   }
 
+  // the same eyes drawn on the surface: every mode is a list of flat shapes
+  buildFlatEyes(st) {
+    const fm = this.fm, s = st.eyeSize, ink = fm.flatInk;
+    for (const side of [1, -1]) {
+      const shine = (x, y, r, layer) => (st.shine ? [new Decal(oval(r * s, r * s), fm.flatShine, layer, x * s, y * s)] : []);
+      let base = [], pupil = [];
+      switch (st.eyes) {
+        case 'dots': base = [new Decal(oval(0.066 * s, 0.079 * s), ink), ...shine(0.022, 0.035, 0.015, 1)]; break;
+        case 'googly':
+          base = [new Decal(oval(0.13 * s, 0.1365 * s), fm.flatWhite)];
+          pupil = [new Decal(oval(0.066 * s, 0.066 * s), ink, 1), ...shine(0.024, 0.026, 0.015, 2)];
+          break;
+        case 'ovals': base = [new Decal(oval(0.051 * s, 0.088 * s), fm.flatWhite)]; break;
+        case 'lines': base = [new Decal(pill(0.044 * s, 0.129 * s, 0.022 * s), ink)]; break;
+        case 'pixel': base = [new Decal(pill(0.085 * s, 0.15 * s, 0.02 * s), ink), ...shine(0.016, 0.045, 0.013, 1)]; break;
+      }
+      const modes = {
+        base: [...base, ...pupil],
+        happy: [new Decal(arc(0.055 * s, 0.017 * s, 1, -0.025 * s), ink)],
+        sleep: [new Decal(arc(0.055 * s, 0.017 * s, -1, 0.015 * s), ink)],
+        heart: [new Decal(flatHeart(heartShape(0.085 * s)), fm.flatPink)],
+        x: [1, -1].map((k) => new Decal(pill(0.032 * s, 0.132 * s, 0.016 * s, k * Math.PI / 4), ink)),
+      };
+      for (const k in modes) for (const d of modes[k]) this.parts.add(d);
+      this.eyes.push({ flat: true, side, pupil, hasPupil: pupil.length > 0, modes, none: st.eyes === 'none' });
+    }
+  }
+
   buildEyes(st) {
     const fm = this.fm, s = st.eyeSize;
     this.eyes = [];
+    if (st.eyeStyle === 'flat') { this.buildFlatEyes(st); return; }
     for (const side of [1, -1]) {
       const g = new THREE.Group(); this.parts.add(g);
       const base = new THREE.Group();
@@ -283,7 +315,7 @@ export class Character {
           break;
         }
         case 'lines': {
-          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 6, 12), fm.black, false);
+          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 6, 12), fm.cord, false);
           m.scale.z = 0.6; base.add(m);
           break;
         }
@@ -294,15 +326,15 @@ export class Character {
           break;
         }
       }
-      const happy = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.black, false);
+      const happy = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.cord, false);
       happy.position.y = -0.025 * s;
-      const sleep = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.black, false);
+      const sleep = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.cord, false);
       sleep.rotation.z = Math.PI; sleep.position.y = 0.015 * s;
       const heart = mesh(heartGeo(0.075 * s), fm.pink, false);
       heart.position.z = 0.01;
       const x = new THREE.Group();
       for (const a of [Math.PI / 4, -Math.PI / 4]) {
-        const c = mesh(new THREE.CapsuleGeometry(0.016 * s, 0.1 * s, 6, 10), fm.black, false);
+        const c = mesh(new THREE.CapsuleGeometry(0.016 * s, 0.1 * s, 6, 10), fm.cord, false);
         c.rotation.z = a; c.scale.z = 0.6; x.add(c);
       }
       g.add(base, happy, sleep, heart, x);
@@ -313,9 +345,14 @@ export class Character {
   buildBrows(st) {
     this.brows = [];
     for (const side of [1, -1]) {
+      if (st.browStyle === 'flat') {
+        const decal = new Decal(pill(0.116 * st.eyeSize, 0.036 * st.eyeSize, 0.018 * st.eyeSize), this.fm.flatInk);
+        this.parts.add(decal); this.brows.push({ decal, side });
+        continue;
+      }
       const g = new THREE.Group();
       const inner = new THREE.Group();
-      const m = mesh(new THREE.CapsuleGeometry(0.018 * st.eyeSize, 0.08 * st.eyeSize, 6, 12), this.fm.black, false);
+      const m = mesh(new THREE.CapsuleGeometry(0.018 * st.eyeSize, 0.08 * st.eyeSize, 6, 12), this.fm.cord, false);
       m.rotation.z = Math.PI / 2; m.scale.z = 0.6;
       inner.add(m); g.add(inner); this.parts.add(g);
       this.brows.push({ g, inner, side });
@@ -323,7 +360,9 @@ export class Character {
   }
 
   buildMouth(st) {
-    this.mouthMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.fm.mouth);
+    this.mouthFlat = st.mouthStyle !== 'volume';
+    this.mouthMesh = this.mouthFlat ? mesh(flatMouthGeometry(), this.fm.mouth) : mesh(cordMouthGeometry(), this.fm.cord);
+    this.mouthMesh.renderOrder = 2;
     this.mouthMesh.visible = st.mouth;
     this.parts.add(this.mouthMesh);
     this.tongue = mesh(new THREE.SphereGeometry(0.05, 20, 12), this.fm.tongue, false);
@@ -815,6 +854,20 @@ export class Character {
     const L = this.L, s = L.es;
     for (const e of this.eyes) {
       const mode = this.eyeModes[e.side === 1 ? 0 : 1];
+      if (e.flat) {
+        const sc = this.face.scale, sh = e.hasPupil ? 0.012 : 0.028;
+        const x = e.side * L.eyeDX + c.lookX * sh, y = L.eyeY + c.lookY * sh * 0.8;
+        let sx = 1, sy = Math.max(0.15, open);
+        if (mode === 'base') { sx = sc; sy = sc * Math.max(0.06, this.face.open * open); }
+        else if (mode === 'heart') sx = sy = 1 + 0.1 * this.lsin(t, 9);
+        for (const k in e.modes) for (const d of e.modes[k]) {
+          d.visible = !e.none && k === mode;
+          if (!d.visible) continue;
+          const p = e.pupil.includes(d);
+          d.lay(this.faceMap, x, y, sx, sy, 0, this.flatOff, p ? c.lookX * 0.045 * s : 0, p ? c.lookY * 0.04 * s : 0);
+        }
+        continue;
+      }
       const shift = e.pupil ? 0.012 : 0.028;
       const hit = this.surf.frontSafe(e.side * L.eyeDX + c.lookX * shift, L.eyeY + c.lookY * shift * 0.8);
       placeOnSurface(e.g, hit, 0.004 + this.faceOff);
@@ -832,6 +885,12 @@ export class Character {
     const want = st.brows === 'on' ? 1 : st.brows === 'off' ? 0 : (Math.abs(f.brow) > 0.2 || f.browLift > 0.045 ? 1 : 0);
     this.browVis += (want - this.browVis) * (1 - Math.exp(-dt * 10));
     for (const b of this.brows) {
+      if (b.decal) {
+        b.decal.visible = this.browVis > 0.02;
+        const k = Math.max(0.001, this.browVis);
+        if (b.decal.visible) b.decal.lay(this.faceMap, b.side * (L.eyeDX + 0.01), L.eyeY + 0.125 * L.es * f.scale + f.browLift, k, k, b.side * f.brow, this.flatOff + 0.001);
+        continue;
+      }
       const hit = this.surf.frontSafe(b.side * (L.eyeDX + 0.01), L.eyeY + 0.125 * L.es * f.scale + f.browLift);
       placeOnSurface(b.g, hit, 0.006 + this.faceOff);
       b.inner.rotation.z = b.side * f.brow;
@@ -848,41 +907,19 @@ export class Character {
     const key = [f.c, mo, f.w, f.smirk, f.wavy].map((v) => v.toFixed(3)).join('|');
     if (key === this.mouthKey) return;
     this.mouthKey = key;
-    const N = 28, hw = 0.1 * ms * f.w, th = 0.026 * ms;
-    const pos = new Float32Array((N + 1) * 2 * 3);
-    let bottomMid = null;
-    for (let i = 0; i <= N; i++) {
-      const u = -1 + (2 * i) / N;
-      const x = u * hw + f.smirk * 0.025 * ms;
-      const y = L.mouthY + f.c * 0.055 * ms * (u * u - 0.35) + f.smirk * 0.045 * ms * u + f.wavy * 0.016 * ms * Math.sin(u * Math.PI * 3);
-      const env = Math.sqrt(Math.max(0, 1 - u * u));
-      const ht = th * 0.5 * Math.max(env, 0.25);
-      const open = mo * 0.15 * ms * Math.pow(env, 0.9);
-      const yt = y + ht, yb = y - ht - open;
-      const zt = this.surf.frontSafe(x, yt).p.z + 0.007 + this.faceOff;
-      const zb = this.surf.frontSafe(x, yb).p.z + 0.007 + this.faceOff;
-      pos.set([x, yt, zt, x, yb, zb], i * 6);
-      if (i === N / 2) bottomMid = [x, yb, y - ht];
-    }
-    const idx = [];
-    for (let i = 0; i < N; i++) {
-      const a = 2 * i, b = a + 1, cc = a + 2, d = a + 3;
-      idx.push(a, b, cc, cc, b, d);
-    }
-    const g = this.mouthMesh.geometry;
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
+    const m = { y: L.mouthY, size: ms, c: f.c, mo, w: f.w, smirk: f.smirk, wavy: f.wavy };
+    if (this.mouthFlat) layFlatMouth(this.mouthMesh.geometry, this.faceMap, m, this.flatOff + 0.001);
+    else layCordMouth(this.mouthMesh.geometry, this.faceMap, m, this.faceOff);
 
     const showTongue = f.tongue > 0.5 && mo > 0.2;
     this.tongue.visible = showTongue;
     if (showTongue) {
-      const [x, yb, ytop] = bottomMid;
+      // the middle of the mouth: its lower edge and the top of the opening
+      const x = f.smirk * 0.025 * ms, ytop = L.mouthY - f.c * 0.01925 * ms - 0.013 * ms, yb = ytop - mo * 0.15 * ms;
       const ty = yb + (ytop - yb) * 0.32;
-      placeOnSurface(this.tongue, this.surf.frontSafe(x + 0.01, ty), 0.012 + this.faceOff);
+      placeOnSurface(this.tongue, this.surf.frontSafe(x + 0.01, ty), this.mouthFlat ? 0.005 + this.flatOff : 0.006 + this.faceOff);
       const ts = ms * (0.55 + mo * 0.5);
-      this.tongue.scale.set(ts * 1.1, ts * 0.75, ts * 0.35);
+      this.tongue.scale.set(ts * 1.1, ts * 0.75, ts * (this.mouthFlat ? 0.06 : 0.35));
     }
   }
 

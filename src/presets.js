@@ -6,6 +6,7 @@ export const DEFAULTS = {
   // face
   eyes: 'dots', eyeSize: 1, eyeSpacing: 0.36, faceY: 0.55, mouth: true, mouthGap: 0.4, mouthSize: 1,
   brows: 'auto', blush: true, shine: true,
+  eyeStyle: 'volume', browStyle: 'volume', mouthStyle: 'flat',   // 'volume' stands out of the body, 'flat' is drawn on it
   // limbs
   arms: 'stubby', armLength: 1, armY: 0.4, legs: 'stubby', legLength: 1, limbThick: 1, armGap: 0, legGap: 0,
   // accessories

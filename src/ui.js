@@ -105,6 +105,12 @@ const MATERIAL_ICONS = {
 const SAME_ICON = '<circle cx="20" cy="20" r="12.5" fill="none" stroke-width="3"/><path d="M14.5 17h11M14.5 23h11" fill="none" stroke-width="3" stroke-linecap="round"/>';
 const LIMB_MATERIALS = [{ v: 'same', label: 'As body', icon: SAME_ICON }, ...Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' }))];
 
+// face pieces: solid on top of the body, or drawn flat on its surface (seen from the side)
+const FACE_STYLES = [
+  { v: 'volume', label: '3D', icon: '<path d="M10 22a10 10 0 0 1 20 0Z"/><path d="M5 26.5h30" fill="none" stroke-width="3" stroke-linecap="round"/>' },
+  { v: 'flat', label: 'Flat', icon: '<path d="M12.5 21h15" fill="none" stroke-width="3.6" stroke-linecap="round"/><path d="M5 26.5h30" fill="none" stroke-width="3" stroke-linecap="round"/>' },
+];
+
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
 const TABS = [
@@ -114,7 +120,6 @@ const TABS = [
     { key: 'height', type: 'slider', label: 'Height', min: 0.6, max: 1.6, step: 0.01, mesh: true },
     { key: 'depth', type: 'slider', label: 'Depth', min: 0.45, max: 1.5, step: 0.01, mesh: true },
     { key: 'taper', type: 'slider', label: 'Taper', min: -0.8, max: 0.9, step: 0.01, mesh: true },
-    { key: 'wobble', type: 'slider', label: 'Hand-sculpted', min: 0, max: 1.2, step: 0.01, mesh: true },
   ] },
   { id: 'emotion', label: 'Emotion', controls: [
     { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
@@ -137,13 +142,16 @@ const TABS = [
       { v: 'ovals', label: 'Ovals', icon: '<ellipse cx="13.5" cy="20" rx="4.8" ry="8.5"/><ellipse cx="26.5" cy="20" rx="4.8" ry="8.5"/>' },
       { v: 'lines', label: 'Lines', icon: '<rect x="11" y="10" width="5.5" height="20" rx="2.75"/><rect x="23.5" y="10" width="5.5" height="20" rx="2.75"/>' },
       { v: 'pixel', label: 'Pixels', icon: '<rect x="8.5" y="9.5" width="9" height="21" rx="2.5"/><rect x="22.5" y="9.5" width="9" height="21" rx="2.5"/>' }] },
+    { key: 'eyeStyle', type: 'iconGrid', label: 'Eye style', options: FACE_STYLES, showIf: (s) => s.eyes !== 'none' },
     { key: 'eyeSize', type: 'slider', label: 'Eye size', min: 0.5, max: 1.8, step: 0.01 },
     { key: 'eyeSpacing', type: 'slider', label: 'Eye spacing', min: 0.12, max: 0.8, step: 0.01 },
     { key: 'faceY', type: 'slider', label: 'Face height', min: 0.2, max: 0.85, step: 0.01 },
     { key: 'mouth', type: 'toggle', label: 'Mouth' },
+    { key: 'mouthStyle', type: 'iconGrid', label: 'Mouth style', options: FACE_STYLES, showIf: (s) => s.mouth },
     { key: 'mouthSize', type: 'slider', label: 'Mouth size', min: 0.5, max: 2, step: 0.01, showIf: (s) => s.mouth },
     { key: 'mouthGap', type: 'slider', label: 'Mouth position', min: 0, max: 1.2, step: 0.01, showIf: (s) => s.mouth },
     { key: 'brows', type: 'iconGrid', label: 'Brows', options: [{ v: 'off', label: 'None', icon: OFF_ICON }, { v: 'auto', label: 'By emotion', icon: OPT_ICONS.browAuto }, { v: 'on', label: 'Always', icon: OPT_ICONS.browOn }] },
+    { key: 'browStyle', type: 'iconGrid', label: 'Brow style', options: FACE_STYLES, showIf: (s) => s.brows !== 'off' },
     { key: 'blush', type: 'toggle', label: 'Blush' },
     { key: 'shine', type: 'toggle', label: 'Eye shine' },
   ] },
