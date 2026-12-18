@@ -168,6 +168,10 @@ export function createRoadmap() {
   const drawer = q('.rm-drawer'), scrim = q('.rm-scrim'), scroller = q('.rm-scroll'), body = q('.rm-body');
   const canvas = q('.rm-canvas'), line = q('.rm-line b');
   const anims = [...root.querySelectorAll('.rm-anim')];
+  // the timeline runs from the first dot to the last one (dot centres sit 27px below each step's top)
+  const list = q('.rm-list'), lineTrack = q('.rm-line');
+  const fitLine = () => { const last = list.lastElementChild; lineTrack.style.height = `${Math.max(0, last.offsetTop - list.firstElementChild.nextElementSibling.offsetTop)}px`; };
+  new ResizeObserver(fitLine).observe(list);
   const lis = [...root.querySelectorAll('.rm-item')];
   items.forEach((it, k) => { it.el = lis[k]; it.box = lis[k].querySelector('.rm-char'); });
 

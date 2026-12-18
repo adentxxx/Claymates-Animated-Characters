@@ -61,7 +61,7 @@ body.roadmap-open .rm { pointer-events: auto; }
 
 /* timeline */
 .rm-list { position: relative; list-style: none; margin: 26px 0 0; padding: 0 0 0 26px; }
-.rm-line { position: absolute; left: 8px; top: 20px; bottom: 40px; width: 2px; border-radius: 2px; background: var(--line); }
+.rm-line { position: absolute; left: 8px; top: 27px; height: 0; width: 2px; border-radius: 2px; background: var(--line); }
 .rm-line b { position: absolute; inset: 0; border-radius: inherit; transform-origin: 50% 0; transform: scaleY(0);
   background: linear-gradient(to bottom, #ff7ad9 0, #ff7ad9 40px, #2fd14a 150px, #2fd14a 100%); }
 .rm-item { position: relative; }
