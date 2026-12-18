@@ -109,6 +109,7 @@ const ICONS = {
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 5.4 3.2 1.8-2 3.3-3.2 5.4-3.2 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21Z"/></svg>',
   gh: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.54-3.88-1.54-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>',
+  check: '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 9.3 7.8 11.8 12.8 6.6"/></svg>',
   bulb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>',
 };
@@ -126,15 +127,14 @@ export function createRoadmap() {
   root.hidden = true;
   root.innerHTML = `
     <div class="rm-scrim"></div>
-    <aside class="rm-drawer" role="dialog" aria-modal="true" aria-labelledby="rm-title">
+    <aside class="rm-drawer" role="dialog" aria-modal="true" aria-label="Roadmap">
       <header class="rm-head">
-        <h2 id="rm-title">Roadmap</h2>
+        <h2 id="rm-title"><span class="rm-heart">${ICONS.heart}</span>Made with heart</h2>
         <button class="rm-close" type="button" aria-label="Close roadmap">${ICONS.close}</button>
       </header>
       <div class="rm-body">
         <div class="rm-scroll">
           <section class="rm-love rm-anim">
-            <h3><span class="rm-heart">${ICONS.heart}</span>Made with heart</h3>
             <p>${nbsp('ClayMates is a passion project, built with love in spare time. It is open source, so anyone can make it better: suggest an idea or send your own improvement on GitHub.')}</p>
             <div class="rm-cta">
               <a class="rm-btn rm-btn-dark" href="${IDEA}" target="_blank" rel="noopener" data-track="idea">${ICONS.bulb}<span>Suggest an idea</span></a>
@@ -142,10 +142,9 @@ export function createRoadmap() {
             </div>
           </section>
           <ol class="rm-list">
-            <i class="rm-line" aria-hidden="true"><b></b></i>
             ${items.map((it) => `
               <li class="rm-item rm-anim is-${it.status}" data-i="${it.i}">
-                <span class="rm-dot" aria-hidden="true"></span>
+                <span class="rm-dot" aria-hidden="true">${it.status === 'done' ? ICONS.check : ''}</span>
                 <div class="rm-card">
                   ${it.st ? '<div class="rm-char" aria-hidden="true"><i></i></div>' : ''}
                   <div class="rm-text">
@@ -166,12 +165,8 @@ export function createRoadmap() {
 
   const q = (s) => root.querySelector(s);
   const drawer = q('.rm-drawer'), scrim = q('.rm-scrim'), scroller = q('.rm-scroll'), body = q('.rm-body');
-  const canvas = q('.rm-canvas'), line = q('.rm-line b');
+  const canvas = q('.rm-canvas');
   const anims = [...root.querySelectorAll('.rm-anim')];
-  // the timeline runs from the first dot to the last one (dot centres sit 27px below each step's top)
-  const list = q('.rm-list'), lineTrack = q('.rm-line');
-  const fitLine = () => { const last = list.lastElementChild; lineTrack.style.height = `${Math.max(0, last.offsetTop - list.firstElementChild.nextElementSibling.offsetTop)}px`; };
-  new ResizeObserver(fitLine).observe(list);
   const lis = [...root.querySelectorAll('.rm-item')];
   items.forEach((it, k) => { it.el = lis[k]; it.box = lis[k].querySelector('.rm-char'); });
 
@@ -182,7 +177,6 @@ export function createRoadmap() {
 
   /* ---------- motion ---------- */
   const D = S(0, OPEN);                       // drawer progress 0..1
-  const L = S(0, [90, 16]);                   // timeline line
   const parts = anims.map(() => S(0, ITEM));  // intro card, steps, footer
   let isOpen = false, clock = 0, awake = false, lastFocus = null;
 
@@ -193,7 +187,6 @@ export function createRoadmap() {
     root.hidden = false;
     D.k = OPEN[0]; D.c = OPEN[1]; D.t = 1;
     parts.forEach((p) => { p.x = 0; p.v = 0; p.t = 0; });
-    L.x = 0; L.v = 0; L.t = 0;
     scroller.scrollTop = 0;
     document.body.classList.add('roadmap-open');
     track('roadmap_open');
@@ -328,10 +321,8 @@ export function createRoadmap() {
       if (isOpen) {
         // steps come in one after another once the drawer is mostly out
         parts.forEach((p, k) => { if (clock > 0.12 + k * 0.06) p.t = 1; });
-        if (clock > 0.22) L.t = 1;
       } else parts.forEach((p) => { p.t = 0; });
       for (const p of parts) step(p, dt);
-      step(L, dt);
     },
     render() {
       const now = performance.now(), dt = Math.min((now - lastT) / 1000, 1 / 20); lastT = now;
@@ -342,8 +333,8 @@ export function createRoadmap() {
         const a = clamp(parts[k].x, 0, 1.2);
         el.style.opacity = clamp(a, 0, 1).toFixed(3);
         el.style.transform = `translate3d(${((1 - a) * -28).toFixed(2)}px, ${((1 - a) * 10).toFixed(2)}px, 0)`;
+        el.style.setProperty('--seg', clamp(a, 0, 1).toFixed(3));   // its piece of the timeline grows down
       });
-      line.style.transform = `scaleY(${clamp(L.x, 0, 1).toFixed(4)})`;
       if (p > 0.01) drawCharacters(dt);
       if (!isOpen && settled(D, 0.01)) { awake = false; root.hidden = true; }
     },
