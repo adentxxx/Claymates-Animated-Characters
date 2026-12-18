@@ -25,10 +25,6 @@ body.roadmap-open .rm { pointer-events: auto; }
 }
 .rm-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 26px 20px 8px 32px; }
 .rm-head h2 { display: flex; align-items: center; margin: 0; font: 800 22px/1.2 Unbounded, sans-serif; letter-spacing: -.02em; }
-.rm-close { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); transition: background .15s, color .15s, transform .2s; }
-.rm-close:hover { background: rgba(20,20,40,.06); color: var(--ink); transform: rotate(90deg); }
-.rm-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.rm-close svg { width: 18px; height: 18px; }
 
 .rm-body {
   position: relative; flex: 1; min-height: 0;

@@ -391,9 +391,11 @@ body.embed #panel, body.embed .presets-wrap, body.embed .stage-dock, body.embed 
 .em-overlay.open .em-dialog { transform: none; }
 .em-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .em-head h2 { margin: 0; font: 800 18px/1.2 Unbounded, sans-serif; letter-spacing: -.02em; }
-.em-close { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); }
-.em-close:hover { background: var(--soft); color: var(--ink); }
-.em-close svg { width: 18px; height: 18px; }
+/* close button, shared by every modal and the roadmap: the cross turns on hover */
+.em-close, .rm-close { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--muted); transition: background .15s, color .15s, transform .2s; }
+.em-close:hover, .rm-close:hover { background: rgba(20,20,40,.06); color: var(--ink); transform: rotate(90deg); }
+.em-close:focus-visible, .rm-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.em-close svg, .rm-close svg { width: 18px; height: 18px; }
 .em-lead { margin: 8px 0 16px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 .em-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 14px; background: var(--soft); }
 .em-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 34px; border-radius: 10px; font-size: 13px; font-weight: 700; color: var(--muted); transition: background .15s, color .15s, box-shadow .15s; }
@@ -430,7 +432,7 @@ body.embed #panel, body.embed .presets-wrap, body.embed .stage-dock, body.embed 
 .em-steps li + li { margin-top: 4px; }
 .em-steps code { font: 12px ui-monospace, Menlo, Consolas, monospace; background: var(--soft); padding: 1px 5px; border-radius: 6px; }
 .em-warn { margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; background: #fff6e0; color: #7a5200; font-size: 12.5px; line-height: 1.45; }
-@media (prefers-reduced-motion: reduce) { .em-overlay, .em-dialog { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .em-overlay, .em-dialog, .em-close, .rm-close { transition: none; } }
 
 /* ---------- cookie consent: "Cookie bite" ---------- */
 .cb {
