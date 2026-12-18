@@ -12,6 +12,8 @@ export const DEFAULTS = {
   head: 'none', eyewear: 'none', neck: 'none', accColor: '#1d1d24', glassColor: '#1d1d24', accSize: 1,
   // behaviour
   emotion: 'happy', anim: 'idle', speed: 1, blink: true, follow: true,
+  // scene
+  shadow: true,
 };
 
 export const PALETTE = ['#3d7bff', '#5b5cf0', '#8b6cf0', '#ff3fbf', '#ff4757', '#ff6a3d', '#ffc531', '#9be22d', '#2fd14a', '#22c7a9', '#2e8fff', '#a5f0e0', '#f4efe6', '#2b2b35'];

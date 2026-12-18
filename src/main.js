@@ -7,6 +7,7 @@ import { createStageBar } from './stagebar.js';
 import { createActionMenu } from './exportmenu.js';
 import { createEmbedModal } from './embedmodal.js';
 import * as haloModule from './halo.js';
+import * as shadowModule from './shadow.js';
 import * as aboutModule from './about.js';
 import * as roadmapModule from './roadmap.js';
 import { track, trackSetting, characterSummary, ANALYTICS_AVAILABLE, getConsent, setConsent } from './analytics.js';
@@ -23,6 +24,7 @@ import './style.css';
 let { Character } = characterModule;
 let { createUI, STAGES } = uiModule;
 let { createHalo } = haloModule;
+let { createShadow } = shadowModule;
 let { createAbout } = aboutModule;
 let { createRoadmap } = roadmapModule;
 let { DEFAULTS, PRESETS, PALETTE, presetState } = presetsModule;
@@ -45,14 +47,17 @@ function loadFromHash() {
   try {
     if (location.hash.length > 2) {
       const json = decodeURIComponent(escape(atob(location.hash.slice(1))));
-      return { ...DEFAULTS, ...JSON.parse(json) };
+      const saved = JSON.parse(json);
+      // codes embedded on other sites before the shadow existed keep looking as they did
+      if (EMBED && !('shadow' in saved)) saved.shadow = false;
+      return { ...DEFAULTS, ...saved };
     }
   } catch { /* ignore broken links */ }
   return null;
 }
-const state = loadFromHash() || presetState(0); // opens with the first preset (Кубик)
 // embed mode (?embed): only the character, transparent background — used by the <iframe> code
 const EMBED = new URLSearchParams(location.search).has('embed');
+const state = loadFromHash() || presetState(0); // opens with the first preset (Кубик)
 // ?demo plays a scripted tour for recording a promo video (src/demo.js); ?demo&record records the tab
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has('demo');   // dev server only
 if (EMBED) document.body.classList.add('embed');
@@ -103,17 +108,22 @@ scene.add(hero.root, hero.fx);
 // soft screen-space halo for the glow material (same on screen, in PNG and in video)
 let halo = createHalo(renderer);
 scene.add(halo.mesh);
+// soft contact shadow on the floor (one plane, shared by the screen and the export renderer)
+let shadow = createShadow();
+scene.add(shadow.mesh);
+const updateShadow = () => shadow.update(hero, { on: state.shadow, color: state.color, glow: state.material === 'glow' });
 let exp = null;   // export renderer, created on the first export (see renderExport)
 function draw() {
   if (exp) exp.halo.mesh.visible = false;
-  halo.prepare(scene, camera, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx] });
+  updateShadow();
+  halo.prepare(scene, camera, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx, shadow.mesh] });
   renderer.render(scene, camera);
 }
 
 /* ---------------- rebuild pipeline ---------------- */
 const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed']);
 const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor']);
-const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow']);
+const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow', 'shadow']);
 const SCENE_KEYS = new Set();
 const pending = { mesh: null, mat: false, parts: false, scene: false };
 
@@ -185,7 +195,7 @@ const uiOptions = {
   onChange,
   onRandom: () => { randomize(); track('random_character', characterSummary(state)); },
   onTab: (tab) => track('tab_open', { tab }),
-  onPreset: (i) => { track('preset_select', { preset: PRESETS[i].name }); Object.assign(state, presetState(i)); hero.clearParticles(); rebuildAll(); ui.refresh(); saveHashSoon(); },
+  onPreset: (i) => { track('preset_select', { preset: PRESETS[i].name }); Object.assign(state, presetState(i), { shadow: state.shadow }); hero.clearParticles(); rebuildAll(); ui.refresh(); saveHashSoon(); },
 };
 let ui = createUI(uiOptions);
 
@@ -219,7 +229,7 @@ window.addEventListener('hashchange', () => {
 
 let hashTimer = 0;
 function diffState() {
-  const d = {};
+  const d = { shadow: state.shadow };   // always written: see loadFromHash
   for (const k in DEFAULTS) if (state[k] !== DEFAULTS[k]) d[k] = state[k];
   return d;
 }
@@ -344,7 +354,8 @@ function renderExport(size, transparent) {
   scene.environment = e.env;
   scene.background = transparent ? null : SITE_BG;
   halo.mesh.visible = false;              // the on-screen halo belongs to the other renderer
-  e.halo.prepare(scene, e.cam, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx] });
+  updateShadow();
+  e.halo.prepare(scene, e.cam, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx, shadow.mesh] });
   e.r.render(scene, e.cam);
   e.halo.mesh.visible = false;
   scene.environment = env; scene.background = bg;
@@ -678,13 +689,13 @@ if (import.meta.env.DEV && DEMO && !EMBED) {   // the whole branch (and demo.js)
 
 /* ---------------- dev server: live updates on save ----------------
    CSS is swapped by Vite itself. Saving the character's code (shapes, mesher, materials,
-   emotions and animations, accessories), the settings panel, the presets, the glow halo,
+   emotions and animations, accessories), the settings panel, the presets, the glow halo, the shadow,
    the roadmap drawer or the «i» badge
    swaps that code into the running page: the character is rebuilt in place, with the same
    settings, camera and panel. Any other file reloads the page, which then comes back exactly
    where it was (see HOT above). None of this is in the production build. */
 if (import.meta.hot) {
-  const hot = { character: false, ui: false, halo: false, roadmap: false, about: false };
+  const hot = { character: false, ui: false, halo: false, shadow: false, roadmap: false, about: false };
   let queued = false;
   function applyHotUpdate() {
     queued = false;
@@ -694,6 +705,12 @@ if (import.meta.hot) {
       scene.remove(halo.mesh);
       halo = createHalo(renderer);
       scene.add(halo.mesh);
+    }
+    if (hot.shadow) {
+      scene.remove(shadow.mesh);
+      shadow.dispose();
+      shadow = createShadow();
+      scene.add(shadow.mesh);
     }
     if (hot.character) {
       const old = hero;
@@ -738,8 +755,9 @@ if (import.meta.hot) {
     if (!queued) { queued = true; requestAnimationFrame(applyHotUpdate); }
   }
   import.meta.hot.accept(
-    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js', './roadmap.js', './about.js'],
-    ([character, uiMod, haloMod, presets, sdf, materials, animations, roadmapMod, aboutMod]) => {
+    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js', './roadmap.js', './about.js', './shadow.js'],
+    ([character, uiMod, haloMod, presets, sdf, materials, animations, roadmapMod, aboutMod, shadowMod]) => {
+      if (shadowMod) { createShadow = shadowMod.createShadow; queue('shadow'); }
       if (roadmapMod) { createRoadmap = roadmapMod.createRoadmap; queue('roadmap'); }
       if (aboutMod) { createAbout = aboutMod.createAbout; queue('about'); }
       if (presets) ({ DEFAULTS, PRESETS, PALETTE, presetState } = presets);

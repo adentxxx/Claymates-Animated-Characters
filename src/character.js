@@ -394,7 +394,7 @@ export class Character {
       const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.15, 20, 14));
       hip.add(leg, foot, joint);
       this.legGroup.add(hip);
-      this.legs.push({ hip, side });
+      this.legs.push({ hip, side, foot: foot.position, footR: foot.scale, footY0: footH }); // foot*: used by the floor shadow
     }
   }
 

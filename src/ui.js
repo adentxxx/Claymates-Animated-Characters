@@ -121,6 +121,7 @@ const TABS = [
     { key: 'color2', type: 'color', label: 'Second gradient color', palette: PALETTE, showIf: (s) => s.material === 'glow' },
     { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body' },
     { key: 'limbColor', type: 'color', label: 'Arm and leg color', palette: PALETTE, showIf: (s) => !s.limbSame },
+    { key: 'shadow', type: 'toggle', label: 'Shadow' },
   ] },
   { id: 'face', label: 'Face', controls: [
     { key: 'eyes', type: 'iconGrid', label: 'Eyes', options: [
