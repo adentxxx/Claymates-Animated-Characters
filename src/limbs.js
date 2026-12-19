@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Arms and legs, each one smooth closed surface: no separate balls for shoulders, elbows or feet.
 // An arm is a soft drop, narrow where it leaves the body and full at the hand; it bends as a
 // single curve. A leg is a short boot: a round shaft that flows into a flat-soled foot.
-const SEG = 28;
+const SEG = 44;
 const { sin, cos, sqrt, PI, min, max } = Math;
 const smooth = (x) => { const k = min(1, max(0, x)); return k * k * (3 - 2 * k); };
 
@@ -106,7 +106,10 @@ export function createLeg(kind, thick, height, round = false) {
     rows.push([sole + (ankle - sole) * k, fx + (r - fx) * m, fz + (r - fz) * m, forward * (1 - m)]);
   }
   for (let i = 1; i <= 4; i++) rows.push([ankle + (height - ankle) * i / 4, r, r, 0]);
-  for (let i = 1; i < 9; i++) { const a = (i / 9) * PI / 2; rows.push([height + dome * sin(a), r * cos(a), r * cos(a), 0]); }
+  // two close rings where the shaft turns into the dome: the smoothed normals bend only right
+  // there, not over the whole last stretch of the shaft (a lighter band under the joint)
+  rows.splice(rows.length - 1, 0, [height - min(r * 0.25, (height - ankle) * 0.2), r, r, 0], [height - min(r * 0.05, (height - ankle) * 0.04), r, r, 0]);
+  for (let i = 1; i < 18; i++) { const a = (i / 18) * PI / 2; rows.push([height + dome * sin(a), r * cos(a), r * cos(a), 0]); }
   const geo = ringGeometry(rows.length), pos = geo.attributes.position;
   pos.setXYZ(0, 0, -height, forward);
   rows.forEach(([y, rx, rz, z], j) => {

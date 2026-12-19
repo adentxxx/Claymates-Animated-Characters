@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { makeSDF, Surface, tightBox, withLimbRoots } from './sdf.js';
-import { buildBodyGeometry, computeBounds } from './mesher.js';
+import { makeSDF, Surface, tightBox } from './sdf.js';
+import { buildBodyGeometry, computeBounds, buildSocket, addSockets } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
 import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
 import { FaceMap, Decal, oval, pill, heart as flatHeart, arc, flatMouthGeometry, layFlatMouth, cordMouthGeometry, layCordMouth, mouthInside, cordArc, cordCross, cross } from './face.js';
@@ -19,9 +19,9 @@ const furLength = (thin) => (thin ? 0.03 : 0.045);   // shorter than on the body
 /* ---------- limb roots: the body flows into its arms and legs ---------- */
 // A limb attached to the body (distance from body 0) grows out of a short stump that is part of
 // the body mesh: a capsule of the limb's radius from inside the body out to the limb's pivot,
-// blended in with a wide smooth union (see withLimbRoots). The limb's top is a ball of the same
+// blended in with a wide smooth union (see buildSocket in mesher.js). The limb's top is a ball of the same
 // radius around the pivot, so it closes onto the stump's round end whichever way it turns.
-const STUMP_R = 0.985;    // stump radius, as a share of the limb's: the limb always covers it
+const STUMP_R = 0.993;    // stump radius, as a share of the limb's: the limb always covers it
 const ATTACHED = 0.005;   // distance from the body below which a limb grows out of it
 // How far out along dir (from p) the limb can start without touching the blend: the first point
 // whose distance from the bare body clears the stump's radius plus most of the blend width k.
@@ -186,7 +186,10 @@ export class Character {
       const box = tightBox(sdf, computeBounds(sdf), quality === 'low' ? 16 : 24);   // a coarser probe while dragging
       const anchors = limbAnchors(st, new Surface(sdf, box), box);
       const roots = [...anchors.arms, ...anchors.legs].map((a) => ({ a: a.from, b: a.pos, r: a.r * STUMP_R, k: a.k }));
-      geo = buildBodyGeometry(withLimbRoots(sdf, roots), cell, quality !== 'low', sdf);
+      // the bare body from the grid, the stumps and their fillets as fine patches (see buildSocket)
+      geo = buildBodyGeometry(sdf, cell, quality !== 'low');
+      const fine = quality === 'high' || cell < 0.05;        // drag previews and small roadmap characters: coarser
+      geo = addSockets(geo, roots.map((root) => buildSocket(sdf, root, fine)));
       geo.userData.box = box;
       geo.userData.anchors = anchors;
       geo.userData.cached = quality !== 'low';                       // drag previews are not kept
