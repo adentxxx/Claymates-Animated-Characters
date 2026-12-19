@@ -234,7 +234,7 @@ export function createFaceMaterials() {
   return {
     flatInk: paint(0x15151c), flatWhite: paint(0xfafafa), flatPink: paint(0xff3d6e), flatTongue: paint(0xff6f8e),
     flatShine: new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    // clay cords (mouth, brows, line eyes): satin, sharp highlights made them look hollow
+    // clay cords (mouth, brows): satin, sharp highlights made them look hollow; eyes use the glossy black
     cord: new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 0.5, envMapIntensity: 0.7 }),
     black: new THREE.MeshPhysicalMaterial({ color: 0x15151c, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
     white: new THREE.MeshPhysicalMaterial({ color: 0xfafafa, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
