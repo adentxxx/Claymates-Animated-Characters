@@ -315,7 +315,7 @@ export class Character {
           break;
         }
         case 'lines': {
-          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 12, 28), fm.cord, false);
+          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 12, 28), fm.black, false);
           m.scale.z = 0.6; base.add(m);
           break;
         }
@@ -326,13 +326,14 @@ export class Character {
           break;
         }
       }
-      const happy = mesh(cordArc(0.055 * s, 0.017 * s), fm.cord, false);
+      // every raised eye is the same glossy ink, so a wink or closed eye matches the open one
+      const happy = mesh(cordArc(0.055 * s, 0.017 * s), fm.black, false);
       happy.position.y = -0.025 * s;
-      const sleep = mesh(cordArc(0.055 * s, 0.017 * s), fm.cord, false);
+      const sleep = mesh(cordArc(0.055 * s, 0.017 * s), fm.black, false);
       sleep.rotation.z = Math.PI; sleep.position.y = 0.015 * s;
       const heart = mesh(heartGeo(0.075 * s), fm.pink, false);
       heart.position.z = 0.01;
-      const x = mesh(cordCross(0.05 * s, 0.016 * s), fm.cord, false);
+      const x = mesh(cordCross(0.05 * s, 0.016 * s), fm.black, false);
       x.scale.z = 0.7;
       g.add(base, happy, sleep, heart, x);
       this.eyes.push({ g, side, base, pupil, modes: { base, happy, sleep, heart, x }, none: st.eyes === 'none' });
