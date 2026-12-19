@@ -178,7 +178,7 @@ export class Character {
     // the limb roots are part of the body mesh, so the limb settings that move them are in the key
     const arms = st.arms !== 'none' && (st.armGap || 0) < ATTACHED, legs = st.legs !== 'none' && (st.legGap || 0) < ATTACHED;
     const limbKey = [arms && st.arms, arms && st.armY, legs && st.legs, legs && st.legLength, (arms || legs) && st.limbThick].join('|');
-    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, limbKey, cell].join('|');
+    const key = [st.shape, st.width, st.height, st.depth, st.taper, limbKey, cell].join('|');
     let geo = BODY_CACHE.get(key);
     if (geo) { BODY_CACHE.delete(key); BODY_CACHE.set(key, geo); }      // most recently used last
     else {
@@ -503,7 +503,7 @@ export class Character {
       this.parts.add(shoulder);
       this.arms.push({ shoulder, bend, side, rest });
     }
-    // the same angle on both sides, otherwise a hand-sculpted body makes the arms look crooked
+    // the same angle on both sides, so the arms always look even
     const rest = Math.max(...this.arms.map((a) => a.rest));
     for (const a of this.arms) a.rest = rest;
   }

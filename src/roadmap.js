@@ -140,8 +140,7 @@ function resolveCharacter(c) {
       catch { console.warn('[roadmap] cannot read character', c); return null; }
     }
   }
-  // wobble is the old hand-sculpted bumpy look: the site has dropped it, so the roadmap does too
-  const out = { ...DEFAULTS, ...st, wobble: 0, follow: true, blink: true };
+  const out = { ...DEFAULTS, ...st, follow: true, blink: true };
   out.material = normalizeMaterial(out.material);
   return out;
 }

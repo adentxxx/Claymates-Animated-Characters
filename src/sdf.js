@@ -5,26 +5,6 @@ import * as THREE from 'three';
 const { sqrt, abs, max, min, floor } = Math;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/* ---------------- noise (for hand-made clay wobble) ---------------- */
-function hash3(i, j, k, s) {
-  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1440662683) ^ Math.imul(s, 2654435761);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return ((h >>> 0) & 0xffff) / 32767.5 - 1;
-}
-export function noise3(x, y, z, s = 0) {
-  const xi = floor(x), yi = floor(y), zi = floor(z);
-  let fx = x - xi, fy = y - yi, fz = z - zi;
-  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
-  const a = hash3(xi, yi, zi, s), b = hash3(xi + 1, yi, zi, s);
-  const c = hash3(xi, yi + 1, zi, s), d = hash3(xi + 1, yi + 1, zi, s);
-  const e = hash3(xi, yi, zi + 1, s), f = hash3(xi + 1, yi, zi + 1, s);
-  const g = hash3(xi, yi + 1, zi + 1, s), h = hash3(xi + 1, yi + 1, zi + 1, s);
-  const x1 = a + (b - a) * fx, x2 = c + (d - c) * fx, x3 = e + (f - e) * fx, x4 = g + (h - g) * fx;
-  const y1 = x1 + (x2 - x1) * fy, y2 = x3 + (x4 - x3) * fy;
-  return y1 + (y2 - y1) * fz;
-}
-
 /* ---------------- primitives ---------------- */
 const smax = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return max(a, b) + h * h * k * 0.25; };
 const smin = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25; };
@@ -204,7 +184,7 @@ export const SHAPES = {
 export function makeSDF(st) {
   const S = SHAPES[st.shape] || SHAPES.drop;
   const sx = st.width, sy = st.height, sz = st.depth * S.depth;
-  const taper = st.taper, wob = st.wobble, seed = st.seed | 0;
+  const taper = st.taper;
   const ks = min(sx, sy, sz);
   return (x, y, z) => {
     const py = y / sy;
@@ -212,11 +192,7 @@ export function makeSDF(st) {
     if (wf < 0.3) wf = 0.3;
     const px = x / (sx * wf);
     const pz = z / (sz * wf);
-    let d = S.f(px, py, pz) * ks * min(wf, 1);
-    if (wob > 0 && d < 0.3 && d > -0.3) {
-      d += wob * 0.055 * (noise3(x * 2.1, y * 2.1, z * 2.1, seed) + 0.45 * noise3(x * 4.7, y * 4.7, z * 4.7, seed + 7));
-    }
-    return d;
+    return S.f(px, py, pz) * ks * min(wf, 1);
   };
 }
 

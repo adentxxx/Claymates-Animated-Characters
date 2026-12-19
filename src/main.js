@@ -50,6 +50,8 @@ function loadFromHash() {
       const saved = JSON.parse(json);
       // codes embedded on other sites before the shadow existed keep looking as they did
       if (EMBED && !('shadow' in saved)) saved.shadow = false;
+      // the old hand-sculpted bumps are gone: links saved with them open with a smooth body
+      delete saved.wobble; delete saved.seed;
       return { ...DEFAULTS, ...saved };
     }
   } catch { /* ignore broken links */ }
@@ -122,7 +124,7 @@ function draw() {
 
 /* ---------------- rebuild pipeline ---------------- */
 // the limb settings below move or resize the limb roots that are part of the body mesh
-const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed', 'arms', 'armY', 'armGap', 'legs', 'legLength', 'legGap', 'limbThick']);
+const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'arms', 'armY', 'armGap', 'legs', 'legLength', 'legGap', 'limbThick']);
 const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor', 'armMat', 'legMat']);
 const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow', 'shadow']);
 const SCENE_KEYS = new Set();
@@ -272,7 +274,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 function randomize() {
   Object.assign(state, {
     shape: pick(Object.keys(SHAPES)), width: rnd(0.85, 1.2), height: rnd(0.85, 1.2), depth: rnd(0.8, 1.15),
-    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5), wobble: rnd(0.1, 0.35), seed: (Math.random() * 1000) | 0,
+    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5),
     color: pick(PALETTE), material: pick(['matte', 'glass', 'glass', 'glow', 'plush']), color2: pick(PALETTE),
     eyes: pick(['dots', 'dots', 'googly', 'ovals', 'lines', 'pixel']), eyeSize: rnd(0.8, 1.3), eyeSpacing: rnd(0.26, 0.5), faceY: rnd(0.45, 0.66),
     arms: pick(['stubby', 'noodle', 'none']), legs: pick(['stubby', 'thin', 'none', 'stubby']),
