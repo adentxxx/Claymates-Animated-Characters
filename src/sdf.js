@@ -236,3 +236,57 @@ export class Surface {
     return (h.p.x - g.p.x) / 2;
   }
 }
+
+/* ---------------- tight bounds by ray marching ---------------- */
+// Extremes of the surface along each axis, found by marching a grid of rays from every side of a
+// loose box. Within ~1 mm of the true extremes, and independent of any mesh.
+export function tightBox(sdf, loose, n = 24) {
+  const [lx0, ly0, lz0] = loose.min, [lx1, ly1, lz1] = loose.max;
+  const march = (ox, oy, oz, dx, dy, dz, maxT) => {
+    let t = 0;
+    for (let i = 0; i < 160; i++) {
+      const d = sdf(ox + dx * t, oy + dy * t, oz + dz * t);
+      if (d < 0.0006) return t;
+      t += max(d * 0.7, 0.0015);
+      if (t > maxT) break;
+    }
+    return -1;
+  };
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  const lo = [lx0, ly0, lz0], hi = [lx1, ly1, lz1];
+  for (let ax = 0; ax < 3; ax++) {
+    const u = (ax + 1) % 3, v = (ax + 2) % 3, len = hi[ax] - lo[ax];
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+      const p = [0, 0, 0];
+      p[u] = lo[u] + (hi[u] - lo[u]) * i / n;
+      p[v] = lo[v] + (hi[v] - lo[v]) * j / n;
+      for (const s of [1, -1]) {
+        p[ax] = s > 0 ? lo[ax] : hi[ax];
+        const d = [0, 0, 0]; d[ax] = s;
+        const t = march(p[0], p[1], p[2], d[0], d[1], d[2], len);
+        if (t < 0) continue;
+        const c = p[ax] + s * t;
+        if (s > 0) { if (c < mn[ax]) mn[ax] = c; } else if (c > mx[ax]) mx[ax] = c;
+      }
+    }
+  }
+  return new THREE.Box3(new THREE.Vector3(...mn), new THREE.Vector3(...mx));
+}
+
+/* ---------------- limb roots ---------------- */
+// Every limb grows out of a short stump that is part of the body: a capsule of the limb's own
+// radius from inside the body out to the limb's pivot, blended into the body with a wide smooth
+// union. The union makes a soft fillet that settles onto the stump, so the body turns into the
+// limb's round cross-section with no crease, and the limb (an open tube pivoting at the stump's
+// end) closes onto the stump's rounded end whichever way it swings.
+export function withLimbRoots(sdf, roots) {
+  if (!roots.length) return sdf;
+  return (x, y, z) => {
+    let d = sdf(x, y, z);
+    for (const r of roots) {
+      const b = capsule(x, y, z, r.a.x, r.a.y, r.a.z, r.b.x, r.b.y, r.b.z, r.r);
+      if (b - d < r.k) d = smin(d, b, r.k);   // otherwise the union equals the body
+    }
+    return d;
+  };
+}
