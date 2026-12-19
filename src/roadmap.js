@@ -13,6 +13,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Character } from './character.js';
 import { DEFAULTS, PRESETS } from './presets.js';
 import { normalizeMaterial } from './materials.js';
+import { createShadow } from './shadow.js';
 import { S, step, clamp, settled, register } from './motion.js';
 import { track } from './analytics.js';
 import { nbsp } from './typo.js';
@@ -29,7 +30,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const fmtDate = (d) => { const [y, m, day] = d.split('-').map(Number); return `${MONTHS[m - 1]} ${day}, ${y}`; };
 
 // What has been made and improved on the site. The «Your ideas» block always comes first;
-// the done steps follow from the oldest to the newest, so add a new step at the END of DONE.
+// the done steps are shown by date, the newest on top. DONE itself is kept from the oldest to
+// the newest, so add a new step at the END of DONE and it shows up right under «Your ideas».
 const IDEAS = {
   status: 'idea', title: 'Your idea goes here',
   text: 'Open an issue or send a pull request on GitHub. The best ideas land on this roadmap, with your character next to them.',
@@ -87,9 +89,39 @@ const DONE = [
     text: 'This page: everything made on ClayMates so far, and a place to bring your own ideas.',
     character: 'Melon',
   },
+  {
+    date: '2026-12-18', title: 'Soft shadow',
+    text: 'A soft shadow under the character follows every step and jump. Switch it off in a click; it stays in exports.',
+    character: { shape: 'ball', color: '#ff6a3d', eyes: 'googly', emotion: 'joy', anim: 'bounce' },
+  },
+  {
+    date: '2026-12-18', title: 'Smooth arms and legs',
+    text: 'One-piece limbs that fit the body, with their own distance and material, real fur on plush, and feet that stand on the floor.',
+    character: { shape: 'bean', color: '#9be22d', material: 'plush', armMat: 'matte', legMat: 'matte', limbSame: false, limbColor: '#f4efe6', eyes: 'dots', head: 'cat', accColor: '#9be22d', anim: 'walk' },
+  },
+  {
+    date: '2026-12-18', title: 'Raised or flat face',
+    text: 'Eyes, brows and mouth stand out of the body in 3D or are drawn flat on it, and every emotion moves smoothly.',
+    character: { shape: 'cloud', color: '#2e8fff', eyes: 'ovals', eyeStyle: 'flat', browStyle: 'flat', brows: 'on', emotion: 'smug', anim: 'talk' },
+  },
+  {
+    date: '2026-12-19', title: 'Glossy eyes in every emotion',
+    text: 'Winking, closed and dizzy eyes now have the same glossy ink as open ones.',
+    character: { shape: 'drop', color: '#ffc531', eyes: 'googly', eyeSize: 1.1, emotion: 'silly', anim: 'nod' },
+  },
+  {
+    date: '2026-12-19', title: 'Cleaner star',
+    text: 'No more creases in the notches between the rays, so highlights glide smoothly over the star.',
+    character: { shape: 'star', color: '#ff3fbf', material: 'glass', eyes: 'googly', head: 'crown', accColor: '#ffc531', emotion: 'love', anim: 'dance' },
+  },
+  {
+    date: '2026-12-19', title: 'Seamless arms and legs',
+    text: 'Arms and legs grow right out of the body, with no seam where they meet.',
+    character: { shape: 'pin', color: '#22c7a9', material: 'glass', arms: 'noodle', legs: 'stubby', eyes: 'dots', emotion: 'happy', anim: 'wave' },
+  },
 ].map((it) => ({ ...it, status: 'done' }));
 
-export const ROADMAP = [IDEAS, ...DONE];
+export const ROADMAP = [IDEAS, ...[...DONE].reverse()];
 
 /* ---------- characters ---------- */
 function resolveCharacter(c) {
@@ -104,7 +136,8 @@ function resolveCharacter(c) {
       catch { console.warn('[roadmap] cannot read character', c); return null; }
     }
   }
-  const out = { ...DEFAULTS, ...st, follow: true, blink: true };
+  // wobble is the old hand-sculpted bumpy look: the site has dropped it, so the roadmap does too
+  const out = { ...DEFAULTS, ...st, wobble: 0, follow: true, blink: true };
   out.material = normalizeMaterial(out.material);
   return out;
 }
@@ -267,11 +300,12 @@ export function createRoadmap() {
     for (let k = 0; k < 20; k++) ch.update(1 / 20, { ...it.st, anim: 'idle' }, pointer);
     ch.root.updateMatrixWorld(true);
     box.setFromObject(ch.root); box.getSize(size); box.getCenter(center);
+    const shadow = createShadow();      // the same soft contact shadow as on the site
     const group = new THREE.Group();
-    group.add(ch.root, ch.fx);
+    group.add(shadow.mesh, ch.root, ch.fx);
     group.visible = false;
     gl.scene.add(group);
-    it.ch = ch; it.group = group;
+    it.ch = ch; it.group = group; it.shadow = shadow;
     it.frame = { c: center.clone(), r: Math.max(size.y * 0.62, size.x * 0.66, 0.9) };
     it.stHover = { ...it.st, anim: 'cheer' };
     it.ptr = { x: 0, y: 0, active: false };
@@ -297,6 +331,7 @@ export function createRoadmap() {
         it.ptr.y = clamp(-(pointer.cy - (r.top + r.height * 0.4)) / 260, -1, 1);
       }
       it.ch.update(dt, it.hover ? it.stHover : it.st, it.ptr);
+      it.shadow.update(it.ch, { on: true, color: it.st.color, glow: it.st.material === 'glow' });
       // pop in with its step
       const k = clamp(parts[anims.indexOf(it.el)].x, 0, 1.2);
       const s = Math.max(0.001, easeOutBack(clamp(k, 0, 1)));
