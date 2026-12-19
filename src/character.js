@@ -183,7 +183,7 @@ export class Character {
     if (geo) { BODY_CACHE.delete(key); BODY_CACHE.set(key, geo); }      // most recently used last
     else {
       // bounds and limb anchors come from the bare body, the mesh from the body with limb roots
-      const box = tightBox(sdf, computeBounds(sdf));
+      const box = tightBox(sdf, computeBounds(sdf), quality === 'low' ? 16 : 24);   // a coarser probe while dragging
       const anchors = limbAnchors(st, new Surface(sdf, box), box);
       const roots = [...anchors.arms, ...anchors.legs].map((a) => ({ a: a.from, b: a.pos, r: a.r * STUMP_R, k: a.k }));
       geo = buildBodyGeometry(withLimbRoots(sdf, roots), cell, quality !== 'low', sdf);

@@ -325,7 +325,17 @@ function solve(f, hi) {                                                  // f gr
   for (let i = 0; i < 24; i++) { const c = (lo + hi) / 2; if (f(c) < 0) lo = c; else hi = c; }
   return lo;
 }
+// the crossed eyes are solved point by point (tens of ms): made once per size, then copied
+const MEMO = new Map();
+function memo(key, make) {
+  let v = MEMO.get(key);
+  if (!v) { v = make(); MEMO.set(key, v); if (MEMO.size > 24) MEMO.delete(MEMO.keys().next().value); }
+  return v;
+}
 export function cordCross(half, r) {
+  return memo(`cc${half}|${r}`, () => makeCordCross(half, r)).clone();
+}
+function makeCordCross(half, r) {
   const ALONG = 44, TIP = 8, RING = 32, rows = [];
   for (let i = 0; i <= ALONG; i++) rows.push(half * i / ALONG);
   for (let i = 1; i <= TIP; i++) rows.push(half + r * sin(i / TIP * PI / 2));
@@ -354,6 +364,9 @@ export function cordCross(half, r) {
 }
 // the same cross drawn flat
 export function cross(half, r) {
+  return memo(`c${half}|${r}`, () => makeCross(half, r));   // read only: a Decal never changes its outline
+}
+function makeCross(half, r) {
   const out = [];
   for (let arm = 0; arm < 4; arm++) for (let i = -14; i < 14; i++) {
     const a = Math.sign(i) * Math.pow(abs(i) / 14, 1.7) * PI / 4, c = cos(a), s = sin(a), t = a + PI / 4 + arm * PI / 2;

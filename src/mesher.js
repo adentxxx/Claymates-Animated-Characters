@@ -2,17 +2,42 @@
 // and baked ambient occlusion (vertex colors).
 import * as THREE from 'three';
 
+// The field is only needed near the surface. Both grids below are filled in blocks of 4×4×4
+// points: the field is read once at the block's centre, and if the surface cannot come near the
+// block (a distance field changes by at most the distance travelled; LIP leaves room for the
+// shapes that are not exact distances) the whole block takes that one value. Only the blocks the
+// surface passes through are filled point by point, which cuts the work several times.
+const B = 4, LIP = 1.5;
+function fillGrid(sdf, x0, y0, z0, step, nx, ny, nz, block) {
+  const R = LIP * (B - 1) / 2 * step * Math.sqrt(3);
+  for (let bk = 0; bk < nz; bk += B) for (let bj = 0; bj < ny; bj += B) for (let bi = 0; bi < nx; bi += B) {
+    const ek = Math.min(bk + B, nz), ej = Math.min(bj + B, ny), ei = Math.min(bi + B, nx);
+    const dc = sdf(x0 + (bi + ei - 1) / 2 * step, y0 + (bj + ej - 1) / 2 * step, z0 + (bk + ek - 1) / 2 * step);
+    block(bi, bj, bk, ei, ej, ek, dc, R);
+  }
+}
+
 export function computeBounds(sdf) {
-  const step = 0.14;
+  const step = 0.14, x0 = -3.4, y0 = -1.0, z0 = -2.6;
+  const nx = Math.floor(6.8 / step + 1e-6) + 1, ny = Math.floor(5.6 / step + 1e-6) + 1, nz = Math.floor(5.2 / step + 1e-6) + 1;
   const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-  for (let z = -2.6; z <= 2.6; z += step)
-    for (let y = -1.0; y <= 4.6; y += step)
-      for (let x = -3.4; x <= 3.4; x += step) {
-        if (sdf(x, y, z) < step) {
-          if (x < mn[0]) mn[0] = x; if (y < mn[1]) mn[1] = y; if (z < mn[2]) mn[2] = z;
-          if (x > mx[0]) mx[0] = x; if (y > mx[1]) mx[1] = y; if (z > mx[2]) mx[2] = z;
-        }
-      }
+  const take = (x, y, z) => {
+    if (x < mn[0]) mn[0] = x; if (y < mn[1]) mn[1] = y; if (z < mn[2]) mn[2] = z;
+    if (x > mx[0]) mx[0] = x; if (y > mx[1]) mx[1] = y; if (z > mx[2]) mx[2] = z;
+  };
+  // the points closer than one step to the surface, or inside
+  fillGrid(sdf, x0, y0, z0, step, nx, ny, nz, (bi, bj, bk, ei, ej, ek, dc, R) => {
+    if (dc - R >= step) return;                                       // the whole block is out
+    if (dc + R < step) {                                               // the whole block is in
+      take(x0 + bi * step, y0 + bj * step, z0 + bk * step);
+      take(x0 + (ei - 1) * step, y0 + (ej - 1) * step, z0 + (ek - 1) * step);
+      return;
+    }
+    for (let k = bk; k < ek; k++) for (let j = bj; j < ej; j++) for (let i = bi; i < ei; i++) {
+      const x = x0 + i * step, y = y0 + j * step, z = z0 + k * step;
+      if (sdf(x, y, z) < step) take(x, y, z);
+    }
+  });
   const pad = step + 0.08;
   return { min: mn.map(v => v - pad), max: mx.map(v => v + pad) };
 }
@@ -22,21 +47,28 @@ const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [
 
 // aoSdf: the field the ambient occlusion is sampled from (defaults to sdf). Bodies pass the field
 // without the limb roots, so the crease where a limb grows out is not darker than the limb itself.
-export function buildBodyGeometry(sdf, cell = 0.035, ao = true, aoSdf = sdf) {
-  const b = computeBounds(sdf);
+// bounds: the loose box from computeBounds, when the caller already has it
+export function buildBodyGeometry(sdf, cell = 0.035, ao = true, aoSdf = sdf, bounds = null) {
+  const b = bounds || computeBounds(sdf);
   const [x0, y0, z0] = b.min;
   const nx = Math.ceil((b.max[0] - x0) / cell) + 1;
   const ny = Math.ceil((b.max[1] - y0) / cell) + 1;
   const nz = Math.ceil((b.max[2] - z0) / cell) + 1;
   const F = new Float32Array(nx * ny * nz);
-  let o = 0;
-  for (let k = 0; k < nz; k++) {
-    const z = z0 + k * cell;
-    for (let j = 0; j < ny; j++) {
-      const y = y0 + j * cell;
-      for (let i = 0; i < nx; i++) F[o++] = sdf(x0 + i * cell, y, z);
+  // far from the surface only the sign matters: the cells the surface crosses (and the corners
+  // their vertices are made from) are all in blocks that are filled point by point
+  fillGrid(sdf, x0, y0, z0, cell, nx, ny, nz, (bi, bj, bk, ei, ej, ek, dc, R) => {
+    const far = Math.abs(dc) > R + 2 * cell;
+    for (let k = bk; k < ek; k++) {
+      const z = z0 + k * cell;
+      for (let j = bj; j < ej; j++) {
+        const y = y0 + j * cell;
+        let o = bi + nx * (j + ny * k);
+        if (far) for (let i = bi; i < ei; i++) F[o++] = dc;
+        else for (let i = bi; i < ei; i++) F[o++] = sdf(x0 + i * cell, y, z);
+      }
     }
-  }
+  });
   const nxy = nx * ny;
   const cOff = [0, 1, nx, nx + 1, nxy, nxy + 1, nxy + nx, nxy + nx + 1];
   const cnx = nx - 1, cny = ny - 1, cnz = nz - 1;

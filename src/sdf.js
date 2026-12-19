@@ -133,7 +133,7 @@ const tri2b = (x, y) => tri2(x, y - 0.8, 0.9);
 const ring = (n, r) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n) * r, Math.sin(i * 2 * Math.PI / n) * r]);
 const STAR_RING = ring(8, 0.09);
 const STAR_RING_WIDE = [...ring(8, 0.11), ...ring(12, 0.22)];
-const star2b = (x, y) => {
+const star2avg = (x, y) => {
   const yy = y - 0.95;
   const c = star2(x, yy, 0.88, 0.5);
   if (c < -0.4) {
@@ -145,6 +145,31 @@ const star2b = (x, y) => {
   for (const [ox, oy] of STAR_RING_WIDE) d += star2(x + ox, yy + oy, 0.88, 0.5);
   return d / (STAR_RING_WIDE.length + 2);
 };
+// The averaged distance costs up to 22 star distances per call, and the mesher calls it hundreds of
+// thousands of times on every change. It depends on nothing the settings change, so it is read
+// from a fine table (made once, the first time a star is built), sampled bicubically: no kinks.
+function table2(f, x0, y0, x1, y1, st) {
+  let a = null;
+  const nx = Math.ceil((x1 - x0) / st) + 1, ny = Math.ceil((y1 - y0) / st) + 1;
+  const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  return (x, y) => {
+    const fx = (x - x0) / st, fy = (y - y0) / st;
+    const i = floor(fx), j = floor(fy);
+    if (i < 1 || j < 1 || i >= nx - 2 || j >= ny - 2) return f(x, y);    // outside the table: far from the outline
+    if (!a) {
+      a = new Float32Array(nx * ny);
+      for (let jj = 0; jj < ny; jj++) for (let ii = 0; ii < nx; ii++) a[jj * nx + ii] = f(x0 + ii * st, y0 + jj * st);
+    }
+    const tx = fx - i, ty = fy - j;
+    let o = (j - 1) * nx + i;
+    const r0 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r1 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r2 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r3 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx);
+    return cr(r0, r1, r2, r3, ty);
+  };
+}
+const star2b = table2(star2avg, -1.35, -0.55, 1.35, 2.35, 0.01);
 
 /* ---------------- shape catalogue ---------------- */
 export const SHAPES = {
