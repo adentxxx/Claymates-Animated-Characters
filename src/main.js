@@ -312,6 +312,15 @@ const aboutOptions = {
   ...(roadmap ? { onRoadmap: () => roadmap.open() } : {}),
 };
 createAbout(document.getElementById('about'), aboutOptions);
+// the roadmap's characters take a moment to build: start on the top ones once the intro is over and
+// the page is idle, and on all of them as soon as the «i» tooltip that leads to the roadmap is near
+if (roadmap && !DEMO) {
+  setTimeout(function waitIntro() {
+    if (document.body.classList.contains('intro')) setTimeout(waitIntro, 300); else setTimeout(() => roadmap.prewarm(), 1500);
+  }, 300);
+  const all = () => roadmap.prewarm(Infinity);
+  for (const ev of ['pointerenter', 'pointerdown', 'focusin']) document.getElementById('about').addEventListener(ev, all);
+}
 
 const embedModal = createEmbedModal({
   getHash: encodeState,

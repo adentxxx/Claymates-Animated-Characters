@@ -2,7 +2,11 @@
 // slides in on the left, with no panel or cards behind it (like a chat list sidebar). Every step can carry a ClayMates character, built with the same
 // generator as the site and drawn live: one small WebGL canvas covers the list, and each
 // character is rendered into the box of its step (scissor + viewport), so there is a single
-// GL context however many steps there are. Characters are built lazily on the first open.
+// GL context however many steps there are.
+//
+// Building a character (meshing its body, compiling its shaders) takes tens of milliseconds, so
+// it never happens while the drawer slides in: prewarm() builds the top steps in idle time before
+// the first open, the rest are built after the drawer is out, the ones closest to view first.
 //
 // To add a character to a step, set `character` to one of:
 //   • a preset name from presets.js, e.g. 'Cubey';
@@ -157,6 +161,11 @@ const OPEN = [240, 23];     // drawer: a quick slide with a soft overshoot
 const CLOSE = [320, 34];    // closing: faster, no bounce
 const ITEM = [300, 20];     // each step pops in with a little bounce
 const easeOutBack = (k) => { const c = 1.7; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
+const CELL = 0.06;          // body mesh cell: coarser than the editor (0.032), these are ~90 px tall
+const SETTLE = 0.42;        // s after opening: no building while the drawer slides in
+const idle = window.requestIdleCallback
+  ? (fn) => requestIdleCallback(fn, { timeout: 1500 })
+  : (fn) => setTimeout(fn, 120);
 
 export function createRoadmap() {
   const items = ROADMAP.map((it, i) => ({ ...it, i, st: resolveCharacter(it.character) }));
@@ -228,7 +237,7 @@ export function createRoadmap() {
     scroller.scrollTop = 0;
     document.body.classList.add('roadmap-open');
     track('roadmap_open');
-    ensureGL();
+    prewarm(Infinity);
     requestAnimationFrame(() => q('.rm-close').focus({ preventScroll: true, focusVisible: false }));
   }
   function close() {
@@ -277,23 +286,52 @@ export function createRoadmap() {
     gl = { renderer, scene, camera, w: 0, h: 0 };
     new ResizeObserver(() => {
       gl.w = body.clientWidth; gl.h = body.clientHeight;
-      renderer.setSize(gl.w, gl.h, false);
+      if (gl.w && gl.h) renderer.setSize(gl.w, gl.h, false);
     }).observe(body);
-    // build one character per frame, so opening never stalls
-    const queue = items.filter((it) => it.st);
-    const next = () => {
-      const it = queue.shift();
-      if (!it) return;
-      build(it);
-      requestAnimationFrame(next);
+  }
+
+  /* ---------- building: one character at a time, never during the slide-in ---------- */
+  const queue = items.filter((it) => it.st);
+  let limit = 0, pending = false;
+  // the next one to build: before the first open, simply from the top; once open, the one closest to view
+  function pick() {
+    if (!isOpen) return queue[0].i < limit ? 0 : -1;
+    const view = scroller.getBoundingClientRect();
+    let best = 0, bestD = Infinity;
+    queue.forEach((it, k) => {
+      const r = it.box.getBoundingClientRect();
+      const d = r.bottom < view.top ? view.top - r.bottom : r.top > view.bottom ? r.top - view.bottom : 0;
+      if (d < bestD) { bestD = d; best = k; }
+    });
+    return best;
+  }
+  function pump() {
+    if (pending || !queue.length) return;
+    pending = true;
+    const run = () => {
+      pending = false;
+      if (!queue.length) return;
+      if (isOpen && clock < SETTLE) { pending = true; setTimeout(run, (SETTLE - clock) * 1000 + 16); return; }
+      const k = pick();
+      if (k < 0) return;                       // prewarmed as far as asked
+      build(queue.splice(k, 1)[0]);
+      pump();
     };
-    requestAnimationFrame(next);
+    // open: one per frame; closed: only when the page is idle, so the main character keeps its pace
+    if (isOpen) requestAnimationFrame(run); else idle(run);
+  }
+  /** build characters ahead of time: the first `n` steps (all of them with Infinity) */
+  function prewarm(n = 5) {
+    if (!items.some((it) => it.st)) return;
+    limit = Math.max(limit, n);
+    if (gl) { pump(); return; }
+    idle(() => { ensureGL(); pump(); });
   }
 
   const box = new THREE.Box3(), size = new THREE.Vector3(), center = new THREE.Vector3();
   function build(it) {
     const ch = new Character();
-    ch.buildBody(it.st, 0.045);          // a bit coarser than the editor: these are small
+    ch.buildBody(it.st, CELL);
     ch.applyMaterial(it.st);
     ch.buildParts(it.st);
     ch.time = it.i * 1.7;                // not all in step
@@ -309,10 +347,35 @@ export function createRoadmap() {
     it.frame = { c: center.clone(), r: Math.max(size.y * 0.62, size.x * 0.66, 0.9) };
     it.stHover = { ...it.st, anim: 'cheer' };
     it.ptr = { x: 0, y: 0, active: false };
-    it.box.classList.add('ready');
+    // compile its shaders now (in parallel where the GPU driver can), not on its first frame on screen
+    // then draw it once into a 1 px viewport: buffers get uploaded and the driver finishes its lazy
+    // work there, so its first real frame costs no more than any other
+    const show = () => {
+      const { renderer, scene, camera } = gl;
+      aim(camera, it, 92 / 104);
+      group.visible = true;
+      renderer.setScissorTest(true);
+      renderer.setViewport(0, 0, 1, 1); renderer.setScissor(0, 0, 1, 1);
+      renderer.render(scene, camera);
+      renderer.setScissorTest(false);
+      group.visible = false;
+      it.live = true; it.box.classList.add('ready');
+    };
+    shadow.update(ch, { on: true, color: it.st.color, glow: it.st.material === 'glow' });   // visible, so it is compiled too
+    group.visible = true;
+    const compiled = gl.renderer.compileAsync(group, gl.camera, gl.scene);
+    group.visible = false;
+    compiled.then(show, show);
   }
 
   const dir = new THREE.Vector3(0.12, 0.22, 1).normalize();
+  function aim(camera, it, aspect) {
+    const dist = it.frame.r / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.aspect = aspect;
+    camera.position.copy(it.frame.c).addScaledVector(dir, dist);
+    camera.lookAt(it.frame.c);
+    camera.updateProjectionMatrix();
+  }
   function drawCharacters(dt) {
     if (!gl || !gl.w) return;
     const { renderer, scene, camera } = gl;
@@ -320,7 +383,7 @@ export function createRoadmap() {
     renderer.clear();
     const cr = canvas.getBoundingClientRect();
     for (const it of items) {
-      if (!it.ch) continue;
+      if (!it.live) continue;
       const r = it.box.getBoundingClientRect();
       const x = r.left - cr.left, y = r.top - cr.top;
       if (y + r.height < 0 || y > cr.height || r.width < 2) continue;   // scrolled out of view
@@ -337,11 +400,7 @@ export function createRoadmap() {
       const s = Math.max(0.001, easeOutBack(clamp(k, 0, 1)));
       it.group.scale.setScalar(s);
       it.group.position.y = it.frame.c.y * (1 - s);
-      const dist = it.frame.r / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      camera.aspect = r.width / r.height;
-      camera.position.copy(it.frame.c).addScaledVector(dir, dist);
-      camera.lookAt(it.frame.c);
-      camera.updateProjectionMatrix();
+      aim(camera, it, r.width / r.height);
       const gy = cr.height - (y + r.height);
       renderer.setViewport(x, gy, r.width, r.height);
       renderer.setScissor(x, gy, r.width, r.height);
@@ -380,5 +439,5 @@ export function createRoadmap() {
     },
   });
 
-  return { open, close, toggle: () => (isOpen ? close() : open()) };
+  return { open, close, prewarm, toggle: () => (isOpen ? close() : open()) };
 }
