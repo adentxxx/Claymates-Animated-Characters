@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { makeSDF, Surface } from './sdf.js';
-import { buildBodyGeometry } from './mesher.js';
+import { makeSDF, Surface, tightBox, withLimbRoots } from './sdf.js';
+import { buildBodyGeometry, computeBounds } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
 import { EMOTIONS, ANIMS, POSE_KEYS, newPose, computePose } from './animations.js';
 
@@ -70,6 +70,73 @@ function fxTextures() {
   return FX_TEX;
 }
 
+const ARM_CFG = { noodle: { r: 0.04, l1: 0.3, l2: 0.27, hand: 0.068 }, stubby: { r: 0.095, l1: 0.15, l2: 0.13, hand: 0.115 } };
+const LEG_CFG = { thin: { r: 0.052, len: 0.36, foot: [0.1, 0.065, 0.15] }, stubby: { r: 0.105, len: 0.24, foot: [0.14, 0.09, 0.19] } };
+const _m4 = new THREE.Matrix4();
+const STUMP_R = 0.985;    // stump radius, as a share of the limb's
+const armRest = (st) => (st.arms === 'noodle' ? 0.3 : 0.5);
+const openTube = (r, h) => new THREE.CylinderGeometry(r, r, h, 40, 1, true);
+// A limb's tube hangs down from its pivot (unit height, scaled to length). While the limb lines up
+// with its stump, the tube also reaches a little up over the stump: that hides the last mesh cell
+// of the stump's rounded end, whose interpolated normals would show as a faint ring. As the limb
+// turns away from the stump, the overlap shrinks to nothing so the tube's top never sticks out.
+// How far out along dir (from p, at the body's surface) a limb's tube can start without touching
+// the blend: the first point whose distance from the bare body clears the stump's radius plus
+// most of the blend width k. Clamped to [lo, hi].
+function clearOut(sdf, p, dir, r, k, lo, hi) {
+  const need = r * STUMP_R + k * 0.9;
+  for (let s = lo; s < hi; s += r * 0.1) {
+    if (sdf(p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s) >= need) return s;
+  }
+  return hi;
+}
+const overlapFade = (angle) => { const f = clamp(1 - angle / 0.12, 0, 1); return f * f * (3 - 2 * f); };
+function setTube(tube, len, over) { tube.scale.y = len + over; tube.position.y = (over - len) / 2; }
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _x = new THREE.Vector3(1, 0, 0);
+
+// Where the limbs attach, in body space, from the bare body's surface. Each anchor is a limb's
+// pivot (pos) at the end of its stump, which runs from inside the body (from) out to the pivot;
+// k is the width of the smooth union that blends the stump into the body (see withLimbRoots).
+function limbAnchors(st, surf, box) {
+  const out = { arms: [], legs: [] };
+  const H = box.max.y - box.min.y;
+  if (st.arms !== 'none') {
+    const r = (ARM_CFG[st.arms] || ARM_CFG.stubby).r * st.limbThick;
+    const y = box.min.y + H * st.armY;
+    const rest = armRest(st);
+    for (const side of [1, -1]) {
+      const hit = surf.side(y, side);
+      const p = hit ? new V3(hit.p.x - side * r * 0.15, y, hit.p.z * 0.5) : new V3(side * 0.4, y, 0);
+      // The stump leaves the body halfway between straight out and the arm's resting direction:
+      // a resting arm hangs too close along the side for its stump to clear the body, and the
+      // arm then bends a little at the stump's round end, like a shoulder.
+      const a = rest + (Math.PI / 2 - rest) * 0.5;
+      const dir = new V3(side * Math.sin(a), -Math.cos(a), 0);
+      const k = r * 1.0, out1 = clearOut(surf.sdf, p, dir, r, k, r * 1.2, r * 2.4);
+      out.arms.push({ side, r, out: out1, k, dir, over: 0, pos: p.clone().addScaledVector(dir, out1), from: p.clone().addScaledVector(dir, -r * 1.2) });
+    }
+  }
+  if (st.legs !== 'none') {
+    const cfg = LEG_CFG[st.legs] || LEG_CFG.stubby;
+    const r = cfg.r * st.limbThick;
+    const legH = cfg.len * st.legLength, footH = cfg.foot[1] * st.limbThick;
+    const hw = surf.halfWidth(box.min.y + Math.min(0.2, H * 0.12));
+    const hipX = Math.max(r * 1.3, Math.min(hw * 0.5, 0.36));
+    for (const side of [1, -1]) {
+      const hb = surf.bottom(side * hipX);
+      const yb = hb ? hb.p.y : box.min.y;
+      // as long as the fillet needs to settle, but never lower than just above the foot
+      const room = legH + (yb - box.min.y) - footH * 1.6;
+      const k = r * 1.5, top = new V3(side * hipX, yb, 0), down = new V3(0, -1, 0);
+      const clear = clearOut(surf.sdf, top, down, r, k, r, r * 2.6);
+      const out1 = Math.max(0, Math.min(clear + r * 0.8, room));
+      const over = clamp(out1 - clear, 0, r * 0.8);
+      out.legs.push({ side, r, out: out1, k, over, pos: new V3(side * hipX, yb - out1, 0), from: new V3(side * hipX, yb + r * 1.5, 0) });
+    }
+  }
+  return out;
+}
+
 const BODY_CACHE = new Map();   // shape params + mesh cell → BufferGeometry (shared by all characters)
 
 export class Character {
@@ -115,12 +182,23 @@ export class Character {
     const sdf = makeSDF(st);
     // quality: 'high' | 'low' (fast preview while dragging) | a mesh cell size in world units
     const cell = typeof quality === 'number' ? quality : quality === 'low' ? 0.07 : 0.032;
+    // the limb roots are part of the body mesh (see withLimbRoots), so the limb settings that move
+    // or resize them are part of the key
+    const limbKey = [st.arms, st.arms === 'none' ? '' : st.armY, st.legs, st.legs === 'none' ? '' : st.legLength, st.limbThick].join('|');
     // meshing takes 100–300 ms: remember recent bodies, so going back to one is instant
-    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, cell].join('|');
+    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, limbKey, cell].join('|');
     let geo = BODY_CACHE.get(key);
     if (geo) { BODY_CACHE.delete(key); BODY_CACHE.set(key, geo); }      // most recently used last
     else {
-      geo = buildBodyGeometry(sdf, cell, quality !== 'low');
+      // bounds and limb anchors come from the bare body, the mesh from the body with limb roots
+      const lb = computeBounds(sdf);
+      const box = tightBox(sdf, lb);
+      const anchors = limbAnchors(st, new Surface(sdf, box), box);
+      // a touch thinner than the limb, so the limb's tube always covers the stump's facets
+      const roots = [...anchors.arms, ...anchors.legs].map((a) => ({ a: a.from, b: a.pos, r: a.r * STUMP_R, k: a.k }));
+      geo = buildBodyGeometry(withLimbRoots(sdf, roots), cell, quality !== 'low', sdf);
+      geo.userData.box = box;
+      geo.userData.anchors = anchors;
       geo.userData.cached = quality !== 'low';                       // drag previews are not kept
       if (geo.userData.cached) {
         BODY_CACHE.set(key, geo);
@@ -135,16 +213,16 @@ export class Character {
     if (prev !== geo && !prev.userData.cached) prev.dispose();
     this.bodyMesh.geometry = geo;
     for (const m of this.furGroup.children) m.geometry = geo;
-    this.syncBounds(geo);
     this.sdf = sdf;
-    this.box = geo.boundingBox.clone();
+    this.box = geo.userData.box.clone();          // the bare body: limb roots do not count
+    this.anchors = geo.userData.anchors;
     this.surf = new Surface(sdf, this.box);
     this.local.position.y = -this.box.min.y;
+    this.syncBounds();
   }
 
-  syncBounds(geo) {
-    const bb = geo.boundingBox;
-    const c = bb.getCenter(new V3());
+  syncBounds() {
+    const bb = this.box;
     for (const mat of [this.bodyMat, this.limbMat, this.partMat]) {
       const u = mat && (mat.userData.uniforms || mat.uniforms);
       if (u && u.uYmin) { u.uYmin.value = bb.min.y; u.uYmax.value = bb.max.y; }
@@ -159,6 +237,8 @@ export class Character {
     this.bodyMat = createBodyMaterial(kind, st.color, true, st.color2);
     this.partMat = createBodyMaterial(kind, st.color, false, st.color2);
     this.limbMat = createBodyMaterial(kind, st.limbSame ? st.color : st.limbColor, false, st.color2);
+    // limb tubes are open: a sliver of their inside may show where one meets its stump
+    this.limbMat.side = THREE.DoubleSide;
     this.bodyMesh.material = this.bodyMat;
     this.faceOff = kind === 'plush' ? 0.05 : 0;
     const geo = this.bodyMesh.geometry;
@@ -172,7 +252,7 @@ export class Character {
     this.fm.mouth.color.copy(kind === 'glow' ? ink : new THREE.Color(0x3b1422));
     this.fm.black.transparent = kind === 'glow'; this.fm.black.opacity = kind === 'glow' ? 0.85 : 1;
 
-    if (this.box) this.syncBounds(geo);
+    if (this.box) this.syncBounds();
     const fix = (o) => {
       if (o.userData.mat === 'limb') o.material = this.limbMat;
       if (o.userData.mat === 'part') o.material = this.partMat;
@@ -347,56 +427,80 @@ export class Character {
   buildArms(st) {
     this.arms = [];
     if (st.arms === 'none') return;
-    const cfg = st.arms === 'noodle' ? { r: 0.04, l1: 0.3, l2: 0.27, hand: 0.068 } : { r: 0.095, l1: 0.15, l2: 0.13, hand: 0.115 };
+    const cfg = ARM_CFG[st.arms] || ARM_CFG.stubby;
     const r = cfg.r * st.limbThick, l1 = cfg.l1 * st.armLength, l2 = cfg.l2 * st.armLength, hr = cfg.hand * st.limbThick;
-    const box = this.box;
-    const y = box.min.y + (box.max.y - box.min.y) * st.armY;
-    this.armRest = st.arms === "noodle" ? 0.3 : 0.5;
-    for (const side of [1, -1]) {
-      const hit = this.surf.side(y, side);
-      const px = hit ? hit.p.x : side * 0.4;
+    this.armRest = armRest(st);
+    for (const a of this.anchors.arms) {
+      // the stump already makes the top of the arm
+      const lu = Math.max(l1 - a.out, l1 * 0.3);
+      const side = a.side;
+      // the shoulder pivots at the end of the stump the body grows there; the upper arm is an
+      // open tube of the stump's radius, so its top edge always closes onto the stump's round end
       const shoulder = new THREE.Group();
-      shoulder.position.set(px - side * r * 0.15, y, hit ? hit.p.z * 0.5 : 0);
-      const up = this.limbMesh(new THREE.CapsuleGeometry(r, l1, 8, 16)); up.position.y = -l1 / 2;
-      const elbow = new THREE.Group(); elbow.position.y = -l1;
-      const fore = this.limbMesh(new THREE.CapsuleGeometry(r * 0.95, l2, 8, 16)); fore.position.y = -l2 / 2;
+      shoulder.position.copy(a.pos);
+      const up = this.limbMesh(openTube(r, 1));
+      const plug = this.limbMesh(new THREE.SphereGeometry(r * 0.98, 32, 20));
+      const elbow = new THREE.Group(); elbow.position.y = -lu;
+      // a ball of the same radius at the elbow closes the tube's lower edge in any bend
+      const knob = this.limbMesh(new THREE.SphereGeometry(r * 0.995, 48, 28));
+      const fore = this.limbMesh(new THREE.CapsuleGeometry(r * 0.985, l2, 12, 40)); fore.position.y = -l2 / 2;
       const hand = this.limbMesh(new THREE.SphereGeometry(hr, 24, 16)); hand.position.y = -l2 - hr * 0.25; hand.scale.set(1, 0.95, 0.85);
-      elbow.add(fore, hand);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.12, 20, 14));
-      shoulder.add(up, elbow, joint);
+      elbow.add(knob, fore, hand);
+      shoulder.add(up, plug, elbow);
       this.parts.add(shoulder);
-      this.arms.push({ shoulder, elbow, side });
+      this.arms.push({ shoulder, elbow, side, tube: up, len: lu, over: a.over, stump: a.dir });
+      setTube(up, lu, a.over);
     }
   }
 
   buildLegs(st) {
     this.legs = []; this.legH = 0;
     if (st.legs === 'none') return;
-    const cfg = st.legs === 'thin' ? { r: 0.052, len: 0.36, foot: [0.1, 0.065, 0.15] } : { r: 0.105, len: 0.24, foot: [0.14, 0.09, 0.19] };
+    const cfg = LEG_CFG[st.legs] || LEG_CFG.stubby;
     const t = st.limbThick;
     const r = cfg.r * t;
     const legH = cfg.len * st.legLength;
     this.legH = legH;
-    const box = this.box;
-    const hw = this.surf.halfWidth(box.min.y + Math.min(0.2, (box.max.y - box.min.y) * 0.12));
-    const hipX = Math.max(r * 1.3, Math.min(hw * 0.5, 0.36));
     const footH = cfg.foot[1] * t;
-    for (const side of [1, -1]) {
-      const hb = this.surf.bottom(side * hipX);
-      const yb = hb ? hb.p.y : box.min.y;
-      const hipY = legH + (yb - box.min.y) + 0.05;
-      const hip = new THREE.Group(); hip.position.set(side * hipX, hipY, 0);
-      const len = Math.max(0.02, hipY - footH);
-      const leg = this.limbMesh(new THREE.CapsuleGeometry(r, len, 8, 16)); leg.position.y = -len / 2;
+    for (const a of this.anchors.legs) {
+      const side = a.side;
+      // the hip pivots at the end of the stump under the body. It follows the body every frame
+      // (squash, lean), and the leg stretches between it and the foot on the ground.
+      const hip = new THREE.Group();
+      // unit-height open tube of the stump's radius, scaled to the leg's length every frame: its
+      // top edge closes onto the stump's round end wherever the leg swings (the plug fills the
+      // hairline the mesh's facets could leave there)
+      const leg = this.limbMesh(openTube(r, 1));
+      const cap = this.limbMesh(new THREE.SphereGeometry(r * 0.98, 32, 20));
       const foot = this.limbMesh(new THREE.SphereGeometry(1, 28, 18));
       foot.scale.set(cfg.foot[0] * t, cfg.foot[1] * t, cfg.foot[2] * t);
-      foot.position.set(0, -hipY + footH, cfg.foot[2] * t * 0.25);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.15, 20, 14));
-      hip.add(leg, foot, joint);
+      foot.position.z = cfg.foot[2] * t * 0.25;
+      hip.add(leg, cap, foot);
       this.legGroup.add(hip);
-      this.legs.push({ hip, side });
+      this.legs.push({ hip, leg, foot, side, local: a.pos.clone(), footH, over: a.over });
+    }
+    this.placeLegs();
+  }
+
+  // hips ride on the body (pelvis lean, squash); feet stay on the ground
+  placeLegs() {
+    if (!this.legs.length) return;
+    this.pelvis.position.y = this.legH;
+    this.pelvis.updateMatrix(); this.squash.updateMatrix(); this.local.updateMatrix();
+    const m = _m4.multiplyMatrices(this.pelvis.matrix, this.squash.matrix).multiply(this.local.matrix);
+    for (const l of this.legs) {
+      l.hip.position.copy(l.local).applyMatrix4(m);
+      const hipY = l.hip.position.y;
+      const len = Math.max(0.02, hipY - l.footH);
+      // the stump points down the body's own axis; the leg, down its swing
+      _a.set(0, -1, 0).applyQuaternion(this.pelvis.quaternion);
+      _b.set(0, -1, 0).applyAxisAngle(_x, l.hip.rotation.x);
+      setTube(l.leg, len, l.over * overlapFade(_a.angleTo(_b)));
+      l.foot.position.y = -hipY + l.footH;
     }
   }
+
+
 
   buildAccessories(st) {
     // accessories use the same material type as the body, each in its own colour
@@ -735,7 +839,12 @@ export class Character {
       const raise = clamp(z / 1.6, 0, 1);
       arm.elbow.rotation.set(-e * (1 - raise), 0, arm.side * e * raise);
     }
+    for (const arm of this.arms) {
+      _b.set(0, -1, 0).applyEuler(arm.shoulder.rotation);
+      setTube(arm.tube, arm.len, arm.over * overlapFade(_b.angleTo(arm.stump)));
+    }
     for (const leg of this.legs) leg.hip.rotation.x = leg.side === 1 ? c.lA : c.lB;
+    this.placeLegs();
 
     /* face */
     this.updateEyes(st, c, blinkK * c.eyeOpen, t);

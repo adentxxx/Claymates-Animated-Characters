@@ -89,7 +89,8 @@ function draw() {
 }
 
 /* ---------------- rebuild pipeline ---------------- */
-const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed']);
+// arms, armY, legs, legLength and limbThick move or resize the limb roots that are part of the body mesh
+const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed', 'arms', 'armY', 'legs', 'legLength', 'limbThick']);
 const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor']);
 const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow']);
 const SCENE_KEYS = new Set();

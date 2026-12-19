@@ -20,7 +20,9 @@ export function computeBounds(sdf) {
 const C_POS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
 const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
 
-export function buildBodyGeometry(sdf, cell = 0.035, ao = true) {
+// aoSdf: the field the ambient occlusion is sampled from (defaults to sdf). Bodies pass the field
+// without the limb roots, so the crease where a limb grows out is not darker than the limb itself.
+export function buildBodyGeometry(sdf, cell = 0.035, ao = true, aoSdf = sdf) {
   const b = computeBounds(sdf);
   const [x0, y0, z0] = b.min;
   const nx = Math.ceil((b.max[0] - x0) / cell) + 1;
@@ -108,11 +110,13 @@ export function buildBodyGeometry(sdf, cell = 0.035, ao = true) {
       let sum = 0, w = 1;
       for (let s = 1; s <= 4; s++) {
         const h = 0.035 * s * s * 0.6 + 0.02;
-        const dd = sdf(x + gx * h, y + gy * h, z + gz * h);
+        const dd = aoSdf(x + gx * h, y + gy * h, z + gz * h);
         sum += (h - dd) * w;
         w *= 0.7;
       }
       occ = Math.min(1, Math.max(0.45, 1 - sum * 2.2));
+      // surface that only the full field has (limb roots) fades to no occlusion, like the limbs
+      if (aoSdf !== sdf) occ += (1 - occ) * Math.min(1, Math.max(0, aoSdf(x, y, z) / 0.02));
     }
     col[q * 3] = col[q * 3 + 1] = col[q * 3 + 2] = occ;
   }
