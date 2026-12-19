@@ -100,12 +100,17 @@ function thicknessMap(key, f2) {
       a[j * nx + i] = sum / (2 * R + 1);
     }
   }
+  // Catmull-Rom (bicubic) sampling: its slope is continuous across grid cells. Bilinear sampling
+  // kinked the surface at every cell edge, which glossy reflections showed as jagged streaks.
+  const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const at = (i, j) => a[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)];
   const sample = (x, y) => {
     const fx = (x - x0) / st, fy = (y - y0) / st;
     const i = floor(fx), j = floor(fy);
     if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) return 0;
-    const tx = fx - i, ty = fy - j, o = j * nx + i;
-    return (a[o] * (1 - tx) + a[o + 1] * tx) * (1 - ty) + (a[o + nx] * (1 - tx) + a[o + nx + 1] * tx) * ty;
+    const tx = fx - i, ty = fy - j;
+    const row = (jj) => cr(at(i - 1, jj), at(i, jj), at(i + 1, jj), at(i + 2, jj), tx);
+    return max(cr(row(j - 1), row(j), row(j + 1), row(j + 2), ty), 0);
   };
   THICK.set(key, sample);
   return sample;
@@ -121,12 +126,24 @@ function inflate(key, f2, x, y, z, h0, infl, rr) {
 }
 
 const tri2b = (x, y) => tri2(x, y - 0.8, 0.9);
-// averaging the 2D distance around a small ring also rounds the concave corners between the rays
-const STAR_RING = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * 0.09, Math.sin(i * Math.PI / 4) * 0.09]);
+// Outside a concave corner (the notch between two rays) the exact 2D distance has a crease along
+// the bisector, which the rounded rim turns into a hard line in the shading. Averaging the distance
+// around a ring rounds it off: a small ring everywhere, a wide one near the outline, where the
+// surface is shaped by this distance (deeper inside, only the blurred thickness map matters).
+const ring = (n, r) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n) * r, Math.sin(i * 2 * Math.PI / n) * r]);
+const STAR_RING = ring(8, 0.09);
+const STAR_RING_WIDE = [...ring(8, 0.11), ...ring(12, 0.22)];
 const star2b = (x, y) => {
-  let d = star2(x, y - 0.95, 0.88, 0.5) * 2;
-  for (const [ox, oy] of STAR_RING) d += star2(x + ox, y - 0.95 + oy, 0.88, 0.5);
-  return d / 10;
+  const yy = y - 0.95;
+  const c = star2(x, yy, 0.88, 0.5);
+  if (c < -0.4) {
+    let d = c * 2;
+    for (const [ox, oy] of STAR_RING) d += star2(x + ox, yy + oy, 0.88, 0.5);
+    return d / 10;
+  }
+  let d = c * 2;
+  for (const [ox, oy] of STAR_RING_WIDE) d += star2(x + ox, yy + oy, 0.88, 0.5);
+  return d / (STAR_RING_WIDE.length + 2);
 };
 
 /* ---------------- shape catalogue ---------------- */
