@@ -42,6 +42,8 @@ export function createArm(shape) {
   for (let i = 1; i <= CAP; i++) { const a = (i / CAP) * PI / 2; rows.push([-r0 * cos(a), r0 * sin(a)]); }
   for (let i = 1; i < MID; i++) rows.push([len * i / MID, radius(i / MID)]);
   for (let i = 0; i < CAP; i++) { const a = (i / CAP) * PI / 2; rows.push([len + r1 * sin(a), r1 * cos(a)]); }
+  // round where the arm leaves the body (it closes onto a round stump there), flatter at the hand
+  const flats = rows.map(([s]) => 1 - (1 - flat) * smooth(s / len));
   const geo = ringGeometry(rows.length);
   const pos = geo.attributes.position, q = new THREE.Quaternion(), axis = new THREE.Vector3(1, 0, 0);
   const c = new THREE.Vector3(), v = new THREE.Vector3(), side = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
@@ -68,7 +70,7 @@ export function createArm(shape) {
       q.setFromAxisAngle(axis, centre(s, angle, c));
       for (let i = 0; i < SEG; i++) {
         const t = (i / SEG) * PI * 2;
-        v.set(cos(t) * r, 0, sin(t) * r * flat).applyQuaternion(q).add(c);
+        v.set(cos(t) * r, 0, sin(t) * r * flats[j]).applyQuaternion(q).add(c);
         pos.setXYZ(1 + j * SEG + i, v.x, v.y, v.z);
       }
     });
@@ -91,10 +93,11 @@ export const legShape = (kind) => LEGS[kind] || LEGS.stubby;
 // Origin at the hip, sole at y = -height. `forward` is how far the toes stick out.
 // step(y, z, pitch) moves the foot: the foot itself stays rigid and the shaft stretches between
 // it and the hip, so the sole can lie flat on the floor while the body moves above it.
-export function createLeg(kind, thick, height) {
+// round: the top is a full ball around the hip, which closes onto the body's stump at any angle
+export function createLeg(kind, thick, height, round = false) {
   const c = legShape(kind);
   const r = c.r * thick, fx = c.foot[0] * thick, fz = c.foot[1] * thick, forward = fz * 0.22;
-  const dome = r * 0.6, sole = min(c.sole * thick, height * 0.4), ankle = max(sole * 1.2, min(c.ankle * thick, height * 0.9));
+  const dome = round ? r : r * 0.6, sole = min(c.sole * thick, height * 0.4), ankle = max(sole * 1.2, min(c.ankle * thick, height * 0.9));
   const rows = [];                                     // height over the sole, radius x, radius z, shift forward
   rows.push([0, (fx - sole) * 0.55, (fz - sole) * 0.55, forward]);
   for (let i = 0; i <= 8; i++) { const a = (i / 8) * PI / 2; rows.push([sole * (1 - cos(a)), fx - sole * (1 - sin(a)), fz - sole * (1 - sin(a)), forward]); }
@@ -103,7 +106,7 @@ export function createLeg(kind, thick, height) {
     rows.push([sole + (ankle - sole) * k, fx + (r - fx) * m, fz + (r - fz) * m, forward * (1 - m)]);
   }
   for (let i = 1; i <= 4; i++) rows.push([ankle + (height - ankle) * i / 4, r, r, 0]);
-  for (let i = 1; i < 7; i++) { const a = (i / 7) * PI / 2; rows.push([height + dome * sin(a), r * cos(a), r * cos(a), 0]); }
+  for (let i = 1; i < 9; i++) { const a = (i / 9) * PI / 2; rows.push([height + dome * sin(a), r * cos(a), r * cos(a), 0]); }
   const geo = ringGeometry(rows.length), pos = geo.attributes.position;
   pos.setXYZ(0, 0, -height, forward);
   rows.forEach(([y, rx, rz, z], j) => {

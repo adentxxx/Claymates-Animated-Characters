@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { makeSDF, Surface } from './sdf.js';
-import { buildBodyGeometry } from './mesher.js';
+import { makeSDF, Surface, tightBox, withLimbRoots } from './sdf.js';
+import { buildBodyGeometry, computeBounds } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
 import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
 import { FaceMap, Decal, oval, pill, heart as flatHeart, arc, flatMouthGeometry, layFlatMouth, cordMouthGeometry, layCordMouth, mouthInside, cordArc, cordCross, cross } from './face.js';
@@ -15,6 +15,60 @@ const ease = (x) => x * x * (3 - 2 * x);
 const FACE_KEYS = ['open', 'scale', 'brow', 'browLift', 'c', 'mo', 'w', 'smirk', 'wavy', 'tongue', 'blush'];
 
 const furLength = (thin) => (thin ? 0.03 : 0.045);   // shorter than on the body: limbs are small
+
+/* ---------- limb roots: the body flows into its arms and legs ---------- */
+// A limb attached to the body (distance from body 0) grows out of a short stump that is part of
+// the body mesh: a capsule of the limb's radius from inside the body out to the limb's pivot,
+// blended in with a wide smooth union (see withLimbRoots). The limb's top is a ball of the same
+// radius around the pivot, so it closes onto the stump's round end whichever way it turns.
+const STUMP_R = 0.985;    // stump radius, as a share of the limb's: the limb always covers it
+const ATTACHED = 0.005;   // distance from the body below which a limb grows out of it
+// How far out along dir (from p) the limb can start without touching the blend: the first point
+// whose distance from the bare body clears the stump's radius plus most of the blend width k.
+function clearOut(sdf, p, dir, r, k, lo, hi) {
+  const need = r * STUMP_R + k * 0.9;
+  for (let s = lo; s < hi; s += r * 0.1) {
+    if (sdf(p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s) >= need) return s;
+  }
+  return hi;
+}
+// Where attached limbs pivot, in body space, from the bare body's surface. Each anchor runs from
+// inside the body (from) out to the pivot (pos); out is the stump's length past the surface.
+function limbAnchors(st, surf, box) {
+  const res = { arms: [], legs: [] };
+  const H = box.max.y - box.min.y;
+  if (st.arms !== 'none' && (st.armGap || 0) < ATTACHED) {
+    const r = armShape(st.arms, st.limbThick, st.armLength).r0;
+    const y = box.min.y + H * st.armY;
+    for (const side of [1, -1]) {
+      const hit = surf.side(y, side);
+      const p = hit ? new V3(hit.p.x - side * r * 0.15, y, hit.p.z * 0.5) : new V3(side * 0.4, y, 0);
+      // the arm pivots just outside the surface: a stump sticking out sideways would read as a
+      // second joint above the hanging arm. The blend fills the crease around the arm's root.
+      const dir = new V3(side, 0, 0);
+      const k = r * 0.9, out = r * 0.35;
+      res.arms.push({ side, r, k, out, pos: p.clone().addScaledVector(dir, out), from: p.clone().addScaledVector(dir, -r * 1.2) });
+    }
+  }
+  if (st.legs !== 'none' && (st.legGap || 0) < ATTACHED) {
+    const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
+    const stand = cfg.len * st.legLength;
+    const hw = surf.halfWidth(box.min.y + Math.min(0.2, H * 0.12));
+    const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
+    for (const side of [1, -1]) {
+      const hb = surf.bottom(side * hipX);
+      const yb = hb ? hb.p.y : box.min.y;
+      // as long as the blend needs to settle, but the foot keeps its sole and some of its rise
+      const room = stand + (yb - box.min.y) - Math.max(cfg.sole * t * 2.2, r * 1.1);
+      const k = r * 1.2, top = new V3(side * hipX, yb, 0), down = new V3(0, -1, 0);
+      const clear = clearOut(surf.sdf, top, down, r, k, r * 0.5, r * 2.6);
+      const out = Math.max(0, Math.min(clear, room));
+      res.legs.push({ side, r, k, out, pos: new V3(side * hipX, yb - out, 0), from: new V3(side * hipX, yb + r * 1.5, 0) });
+    }
+  }
+  return res;
+}
+const _m4 = new THREE.Matrix4(), _p = new V3();
 
 function mesh(geo, mat) {
   return new THREE.Mesh(geo, mat);
@@ -121,11 +175,20 @@ export class Character {
     // quality: 'high' | 'low' (fast preview while dragging) | a mesh cell size in world units
     const cell = typeof quality === 'number' ? quality : quality === 'low' ? 0.07 : 0.032;
     // meshing takes 100–300 ms: remember recent bodies, so going back to one is instant
-    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, cell].join('|');
+    // the limb roots are part of the body mesh, so the limb settings that move them are in the key
+    const arms = st.arms !== 'none' && (st.armGap || 0) < ATTACHED, legs = st.legs !== 'none' && (st.legGap || 0) < ATTACHED;
+    const limbKey = [arms && st.arms, arms && st.armY, legs && st.legs, legs && st.legLength, (arms || legs) && st.limbThick].join('|');
+    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, limbKey, cell].join('|');
     let geo = BODY_CACHE.get(key);
     if (geo) { BODY_CACHE.delete(key); BODY_CACHE.set(key, geo); }      // most recently used last
     else {
-      geo = buildBodyGeometry(sdf, cell, quality !== 'low');
+      // bounds and limb anchors come from the bare body, the mesh from the body with limb roots
+      const box = tightBox(sdf, computeBounds(sdf));
+      const anchors = limbAnchors(st, new Surface(sdf, box), box);
+      const roots = [...anchors.arms, ...anchors.legs].map((a) => ({ a: a.from, b: a.pos, r: a.r * STUMP_R, k: a.k }));
+      geo = buildBodyGeometry(withLimbRoots(sdf, roots), cell, quality !== 'low', sdf);
+      geo.userData.box = box;
+      geo.userData.anchors = anchors;
       geo.userData.cached = quality !== 'low';                       // drag previews are not kept
       if (geo.userData.cached) {
         BODY_CACHE.set(key, geo);
@@ -140,17 +203,17 @@ export class Character {
     if (prev !== geo && !prev.userData.cached) prev.dispose();
     this.bodyMesh.geometry = geo;
     for (const m of this.furGroup.children) m.geometry = geo;
-    this.syncBounds(geo);
     this.sdf = sdf;
-    this.box = geo.boundingBox.clone();
+    this.box = geo.userData.box.clone();          // the bare body: limb roots do not count
+    this.anchors = geo.userData.anchors;
     this.surf = new Surface(sdf, this.box);
     this.faceMap = new FaceMap(this.surf);
     this.local.position.y = -this.box.min.y;
+    this.syncBounds();
   }
 
-  syncBounds(geo) {
-    const bb = geo.boundingBox;
-    const c = bb.getCenter(new V3());
+  syncBounds() {
+    const bb = this.box;
     for (const mat of [this.bodyMat, this.armMat, this.legMat, this.partMat]) {
       const u = mat && (mat.userData.uniforms || mat.uniforms);
       if (u && u.uYmin) { u.uYmin.value = bb.min.y; u.uYmax.value = bb.max.y; }
@@ -186,7 +249,7 @@ export class Character {
     this.fm.mouth.color.copy(kind === 'glow' ? ink : new THREE.Color(0x3b1422));
     for (const m of [this.fm.black, this.fm.flatInk, this.fm.cord]) { m.transparent = kind === 'glow'; m.opacity = kind === 'glow' ? 0.85 : 1; }
 
-    if (this.box) this.syncBounds(geo);
+    if (this.box) this.syncBounds();
     const fix = (o) => {
       if (o.userData.mat === 'arm') o.material = this.armMat;
       if (o.userData.mat === 'leg') o.material = this.legMat;
@@ -413,17 +476,28 @@ export class Character {
     // away from the body: first out of the surface, then `gap` further, so the arm floats
     const gap = st.armGap || 0, out = smooth(gap / 0.1);
     for (const side of [1, -1]) {
-      const hit = this.surf.side(y, side);
       const shoulder = new THREE.Group();
-      const x = (hit ? hit.p.x : side * 0.4) + side * (r0 * (1.3 * out - 0.3) + gap);
-      shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
-      const { geo, bend } = createArm(shape);
+      // attached: the arm pivots at the end of the stump the body grows for it, and the stump
+      // makes the top of the arm
+      const root = this.anchors.arms.find((a) => a.side === side);
+      let armShape = shape;
+      if (root) {
+        shoulder.position.copy(root.pos);
+        const l = Math.max(len - root.out, len * 0.45);
+        armShape = { ...shape, len: l };
+      } else {
+        const hit = this.surf.side(y, side);
+        const x = (hit ? hit.p.x : side * 0.4) + side * (r0 * (1.3 * out - 0.3) + gap);
+        shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
+      }
+      const x = shoulder.position.x;
+      const { geo, bend } = createArm(armShape);
       this.addLimb(shoulder, geo, 'arm', st.arms === 'noodle');
       // at rest the arm lies along the side: the smallest angle where the hand only touches the body
       let rest = 0.3;
       const clear = (a) => [0.5, 0.75, 1].every((u) => {
-        const s = len * u, r = radius(u);
-        return this.sdf(x + side * Math.sin(a) * s, y - Math.cos(a) * s, shoulder.position.z) > r * (0.7 + 0.3 * out) + gap * 0.6;
+        const s = armShape.len * u, r = armShape.radius(u);
+        return this.sdf(x + side * Math.sin(a) * s, shoulder.position.y - Math.cos(a) * s, shoulder.position.z) > r * (0.7 + 0.3 * out) + gap * 0.6;
       });
       while (rest < 1.5 && !clear(rest)) rest += 0.04;
       this.parts.add(shoulder);
@@ -454,16 +528,25 @@ export class Character {
     const hw = this.surf.halfWidth(box.min.y + Math.min(0.2, (box.max.y - box.min.y) * 0.12));
     const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
     for (const side of [1, -1]) {
-      const hb = this.surf.bottom(side * hipX);
-      const yb = hb ? hb.p.y : box.min.y;
-      // attached: the top is hidden inside the body; floating: the whole rounded top stays below it
-      const h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
-      const hip = new THREE.Group(); hip.position.set(side * hipX, h + furry, 0);
-      const { geo, step, reach, forward, footR } = createLeg(st.legs, t, h);
+      const root = this.anchors.legs.find((a) => a.side === side);
+      const hip = new THREE.Group();
+      let h;
+      if (root) {
+        // attached: the hip is the end of the stump under the body and rides on it every frame
+        h = Math.max(0.06, stand + root.pos.y - box.min.y);
+        hip.position.set(root.pos.x, h + furry, root.pos.z);
+      } else {
+        const hb = this.surf.bottom(side * hipX);
+        const yb = hb ? hb.p.y : box.min.y;
+        // the whole rounded top stays below the body
+        h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
+        hip.position.set(side * hipX, h + furry, 0);
+      }
+      const { geo, step, reach, forward, footR } = createLeg(st.legs, t, h, Boolean(root));
       this.addLimb(hip, geo, 'leg', thin);
       this.legGroup.add(hip);
       // up, z: where the foot is (height over the floor, forward), updated every frame and used by the shadow
-      this.legs.push({ hip, side, h, step, reach, forward, footR, up: 0, z: forward });
+      this.legs.push({ hip, side, h, step, reach, forward, footR, up: 0, z: forward, root, rest: hip.position.clone() });
     }
   }
 
@@ -807,14 +890,26 @@ export class Character {
       const raise = clamp(z / 1.6, 0, 1);
       arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise);
     }
+    // attached hips ride on the body (sway, lean, squash): find where their stumps end now
+    let bodyM = null;
+    if (this.legs.some((l) => l.root)) {
+      this.pelvis.updateMatrix(); this.squash.updateMatrix(); this.local.updateMatrix();
+      bodyM = _m4.multiplyMatrices(this.pelvis.matrix, this.squash.matrix).multiply(this.local.matrix);
+    }
     for (const leg of this.legs) {
       const A = leg.side === 1, a = A ? c.lA : c.lB, free = 1 - c.ground;
+      let dy = 0, dz = 0;
+      if (leg.root) {
+        _p.copy(leg.root.pos).applyMatrix4(bodyM);
+        leg.hip.position.copy(_p);
+        dy = _p.y - leg.rest.y; dz = _p.z - leg.rest.z;
+      }
       const pitch = (A ? c.pitchA : c.pitchB) + a * free;
       // c.ground keeps the feet down while the body bobs; in a jump they go up with it
       const y = (A ? c.liftA : c.liftB) * Math.min(0.11, leg.h * 0.4) - c.rootY * c.ground + leg.h * (1 - Math.cos(a)) * free;
       const down = leg.reach(pitch);                     // the lowest point of the tilted foot never goes under the floor
       const fy = Math.max(y, down - c.rootY), fz = -leg.h * Math.sin(a);
-      leg.step(fy, fz, pitch);
+      leg.step(fy - dy, fz - dz, pitch);      // the foot stays put while the hip moves
       leg.up = Math.max(0, c.rootY + fy - down);
       leg.z = leg.forward + fz;
     }
