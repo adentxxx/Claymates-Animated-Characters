@@ -68,7 +68,7 @@ function limbAnchors(st, surf, box) {
   }
   return res;
 }
-const _m4 = new THREE.Matrix4(), _p = new V3();
+const _m4 = new THREE.Matrix4(), _p = new V3(), _d = new V3(), _q = new THREE.Quaternion();
 
 function mesh(geo, mat) {
   return new THREE.Mesh(geo, mat);
@@ -494,7 +494,7 @@ export class Character {
         shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
       }
       const x = shoulder.position.x;
-      const { geo, bend } = createArm(armShape);
+      const { geo, bend } = createArm(armShape, Boolean(root));
       this.addLimb(shoulder, geo, 'arm', st.arms === 'noodle');
       // at rest the arm lies along the side: the smallest angle where the hand only touches the body
       let rest = 0.3;
@@ -504,7 +504,7 @@ export class Character {
       });
       while (rest < 1.5 && !clear(rest)) rest += 0.04;
       this.parts.add(shoulder);
-      this.arms.push({ shoulder, bend, side, rest });
+      this.arms.push({ shoulder, bend, side, rest, root });
     }
     // the same angle on both sides, so the arms always look even
     const rest = Math.max(...this.arms.map((a) => a.rest));
@@ -891,7 +891,10 @@ export class Character {
       const lift = z > 0 ? z * (2.4 - arm.rest) / 2.1 : z;
       arm.shoulder.rotation.set(x, 0, arm.side * (arm.rest + lift));
       const raise = clamp(z / 1.6, 0, 1);
-      arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise);
+      // an attached arm leaves the shoulder along its stump: the stump's direction in the arm's space
+      let dir = null;
+      if (arm.root) dir = _d.set(arm.side, 0, 0).applyQuaternion(_q.setFromEuler(arm.shoulder.rotation).invert());
+      arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise, dir);
     }
     // attached hips ride on the body (sway, lean, squash): find where their stumps end now
     let bodyM = null;
@@ -901,18 +904,20 @@ export class Character {
     }
     for (const leg of this.legs) {
       const A = leg.side === 1, a = A ? c.lA : c.lB, free = 1 - c.ground;
-      let dy = 0, dz = 0;
+      let dy = 0, dz = 0, dir = null;
       if (leg.root) {
         _p.copy(leg.root.pos).applyMatrix4(bodyM);
         leg.hip.position.copy(_p);
         dy = _p.y - leg.rest.y; dz = _p.z - leg.rest.z;
+        // the stump leans with the body: the leg leaves the hip along it
+        dir = _d.copy(leg.root.pos).sub(leg.root.from).transformDirection(bodyM);
       }
       const pitch = (A ? c.pitchA : c.pitchB) + a * free;
       // c.ground keeps the feet down while the body bobs; in a jump they go up with it
       const y = (A ? c.liftA : c.liftB) * Math.min(0.11, leg.h * 0.4) - c.rootY * c.ground + leg.h * (1 - Math.cos(a)) * free;
       const down = leg.reach(pitch);                     // the lowest point of the tilted foot never goes under the floor
       const fy = Math.max(y, down - c.rootY), fz = -leg.h * Math.sin(a);
-      leg.step(fy - dy, fz - dz, pitch);      // the foot stays put while the hip moves
+      leg.step(fy - dy, fz - dz, pitch, dir);      // the foot stays put while the hip moves
       leg.up = Math.max(0, c.rootY + fy - down);
       leg.z = leg.forward + fz;
     }
