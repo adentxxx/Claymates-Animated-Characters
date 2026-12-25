@@ -113,22 +113,23 @@ const FACE_STYLES = [
 
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
-// Tab icons: outlines in the same style as the stage bar icons (24px grid, 1.8 stroke).
+// Tab icons: solid shapes on a 24px grid; the thin outline of the same colour only rounds the corners.
+// Holes (eyes, smile, iris) are cut out, so they show whatever is under the tab.
 const TAB_ICONS = {
   // triangle, square and circle
-  shape: '<path d="M12 3l4.2 7H7.8z"/><rect x="3.5" y="14" width="7" height="7" rx="1.6"/><circle cx="17" cy="17.5" r="3.6"/>',
+  shape: '<path d="M12 3.4l4 6.6H8z"/><rect x="3.4" y="14" width="7" height="7" rx="1.4"/><circle cx="17.2" cy="17.5" r="3.7"/>',
   // paint roller
-  material: '<rect x="3.5" y="3" width="14" height="6.5" rx="2"/><path d="M17.5 6.2h1.3a1.7 1.7 0 0 1 1.7 1.7v2.2a2 2 0 0 1-2 2h-5.8a2 2 0 0 0-2 2v.9"/><rect x="8.7" y="15" width="4" height="6.2" rx="1.4"/>',
+  material: '<rect x="3.2" y="3" width="14.6" height="6.6" rx="1.8"/><path fill="none" stroke-width="2" d="M18 6.3h.8a1.7 1.7 0 0 1 1.7 1.7v2.2a2 2 0 0 1-2 2h-5.8a2 2 0 0 0-2 2V16"/><rect x="8.6" y="15.4" width="4.2" height="5.8" rx="1.2"/>',
   // smile
-  emotion: '<circle cx="12" cy="12" r="9"/><path d="M8.2 14.2a4.6 4.6 0 0 0 7.6 0M9 9.2v.6M15 9.2v.6"/>',
+  emotion: '<path stroke="none" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zM8.6 7.9a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9zM15.4 7.9a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9zM7.9 13.2a.8.8 0 0 0-.8.95 5 5 0 0 0 9.8 0 .8.8 0 0 0-.8-.95z"/>',
   // eye
-  face: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.9"/>',
+  face: '<path stroke="none" fill-rule="evenodd" d="M12 4.6c6.2 0 9.6 5 10.4 6.5a1.9 1.9 0 0 1 0 1.8c-.8 1.5-4.2 6.5-10.4 6.5S2.4 14.4 1.6 12.9a1.9 1.9 0 0 1 0-1.8C2.4 9.6 5.8 4.6 12 4.6zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/><circle stroke="none" cx="12" cy="12" r="2.6"/>',
   // body with arms and legs
-  body: '<rect x="7.5" y="3" width="9" height="12.5" rx="4.5"/><path d="M7.5 9.5l-4 3.8M16.5 9.5l4 3.8M10 15.4V21M14 15.4V21"/>',
+  body: '<rect x="7.6" y="3" width="8.8" height="12.4" rx="4.4"/><path fill="none" stroke-width="2.4" d="M7.6 9.5l-3.8 3.7M16.4 9.5l3.8 3.7M10 15V20.6M14 15V20.6"/>',
   // crown
-  acc: '<path d="M3.5 7.5l4.3 4L12 5l4.2 6.5 4.3-4-1.7 11.5H5.2z"/>',
+  acc: '<path d="M3.4 7l4.4 3.8L12 4.6l4.2 6.2L20.6 7l-1.5 8.8H4.9z"/><rect x="4.9" y="18.2" width="14.2" height="2.4" rx=".8"/>',
 };
-const tabIcon = (id) => (TAB_ICONS[id] ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[id]}</svg>` : '');
+const tabIcon = (id) => (TAB_ICONS[id] ? `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[id]}</svg>` : '');
 
 const TABS = [
   { id: 'shape', label: 'Shape', controls: [

@@ -214,7 +214,7 @@ body.panel-open #panel { width: var(--panel-w); }
 /* jelly radio (panel tabs) — port of React Bits JellyRadio, in Claymates colours */
 .jelly-radio {
   --jr-chip: transparent; --jr-active: #fff; --jr-text: var(--ink); --jr-active-text: var(--ink);
-  --jr-gap: 6px; --jr-radius: 18px; --jr-h: 56px; --jr-font: 12px; --jr-px: 10px; --jr-min: 88px;
+  --jr-gap: 6px; --jr-radius: 18px; --jr-h: 64px; --jr-font: 12px; --jr-px: 10px; --jr-min: 88px;
   --jr-pad-x: 16px; --jr-pad-y: 6px; --jr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   display: inline-flex; align-items: center; gap: var(--jr-gap); padding: var(--jr-pad-y) var(--jr-pad-x);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -237,7 +237,7 @@ body.panel-open #panel { width: var(--panel-w); }
 }
 .jelly-radio__chip:active .jelly-radio__skin { transform: scale(.97); }
 .jelly-radio__chip[data-on='true'] .jelly-radio__skin { background: var(--jr-active); color: var(--jr-active-text); }
-.jelly-radio__skin svg { position: relative; display: block; width: 21px; height: 21px; }
+.jelly-radio__skin svg { position: relative; display: block; width: 22px; height: 22px; }
 .jelly-radio__label { position: relative; }
 @media (prefers-reduced-motion: reduce) { .jelly-radio__chip:active .jelly-radio__skin { transform: none; } }
 /* ---------- selection pill: two styles ----------
@@ -271,7 +271,7 @@ body.panel-open #panel { width: var(--panel-w); }
   body.panel-open #panel { width: var(--panel-space); }
   body:not(.panel-open) #panel { transform: translateX(100%); opacity: 0; pointer-events: none; }
   .tabs, #controls { min-width: 0; }
-  .tabs { padding-top: 12px; } /* the row runs to the window edge and dissolves there */
+  .tabs { padding-top: 19px; } /* the active tab starts level with the character chips; the row dissolves at the window edge */
   #controls { padding-right: calc(18px + var(--inset)); }
   .tabs[hidden] + #controls { padding-top: 16px; }
   /* a zoomed-in character dissolves before it gets under the settings */
