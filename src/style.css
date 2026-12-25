@@ -196,7 +196,7 @@ body.embed .about { display: none !important; }
 /* ---------- panel ----------
    No background of its own: tabs and settings lie right on the stage. */
 #panel {
-  --line: #d3d5df; --track: #cdd0dc; --hover: rgba(255,255,255,.55);
+  --track: #cdd0dc; --hover: rgba(255,255,255,.55);
   -webkit-user-select: none; user-select: none;
   width: 0; flex: none; display: flex; flex-direction: column;
   overflow: hidden; transition: width .25s ease;
@@ -213,7 +213,7 @@ body.panel-open #panel { width: var(--panel-w); }
 
 /* jelly radio (panel tabs) — port of React Bits JellyRadio, in Claymates colours */
 .jelly-radio {
-  --jr-chip: transparent; --jr-active: #fff; --jr-text: var(--ink); --jr-active-text: var(--ink);
+  --jr-chip: transparent; --jr-active: #fff; --jr-text: #8b8d9d; --jr-active-text: var(--ink);
   --jr-gap: 6px; --jr-radius: 18px; --jr-h: 64px; --jr-font: 12px; --jr-px: 10px; --jr-min: 88px;
   --jr-pad-x: 16px; --jr-pad-y: 6px; --jr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   display: inline-flex; align-items: center; gap: var(--jr-gap); padding: var(--jr-pad-y) var(--jr-pad-x);
@@ -234,6 +234,7 @@ body.panel-open #panel { width: var(--panel-w); }
 .jelly-radio__skin::before { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
 @media (hover: hover) and (pointer: fine) {
   .jelly-radio__chip[data-on='false']:hover .jelly-radio__skin::before { opacity: .5; }
+  .jelly-radio__chip[data-on='false']:hover .jelly-radio__skin { color: var(--ink); }
 }
 .jelly-radio__chip:active .jelly-radio__skin { transform: scale(.97); }
 .jelly-radio__chip[data-on='true'] .jelly-radio__skin { background: var(--jr-active); color: var(--jr-active-text); }
@@ -281,8 +282,7 @@ body.panel-open #panel { width: var(--panel-w); }
   }
 }
 
-.ctl { padding: 12px 0; border-bottom: 1px dashed var(--line); }
-.ctl:last-child { border-bottom: 0; }
+.ctl { padding: 12px 0; }
 .ctl[hidden] { display: none; }
 .lbl { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
 .ctl-toggle { display: flex; align-items: center; justify-content: space-between; }
