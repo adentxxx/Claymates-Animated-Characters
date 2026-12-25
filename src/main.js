@@ -374,10 +374,12 @@ function renderExport(size, transparent) {
   return e.r.domElement;
 }
 // Time a few frames at each size (after a first draw that compiles the shaders) and keep the
-// largest size that leaves headroom inside the 33 ms a 30 fps frame has.
+// largest size this device draws at 60 fps with headroom (a frame has 16.7 ms). If even the
+// smallest one is too slow, the clip is recorded at 30 fps in the largest size that fits its 33 ms.
 async function pickVideoSize(transparent) {
   const gl = exportRenderer().r.getContext();
   const px = new Uint8Array(4);
+  let slow = null;
   for (const size of [VIDEO_SIZE, 1080, 720]) {
     renderExport(size, transparent); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const times = [];
@@ -389,9 +391,10 @@ async function pickVideoSize(transparent) {
       await new Promise((r) => setTimeout(r, 0));
     }
     times.sort((x, y) => x - y);
-    if (times[2] < 18 || size === 720) return size;
+    if (times[2] < 10) return { size, fps: 60 };
+    if (!slow && times[2] < 18) slow = { size, fps: 30 };
   }
-  return 720;
+  return slow || { size: 720, fps: 30 };
 }
 function renderSquare(size, ctx, transparent) {
   const src = renderExport(size, transparent);
@@ -432,7 +435,7 @@ let recording = false;
 // step and handed to the encoder one frame at a time. The clip covers whole animation
 // periods, so its last frame runs straight into its first.
 let paused = false;
-const LOOP_FPS = 30, MIN_CLIP = 2.5;
+const LOOP_FPS = 60, MIN_CLIP = 2.5;
 // WebM (VP9/VP8) keeps the alpha channel: transparent background.
 // MP4 (H.264) has no alpha, so it is recorded on the site's background — plays everywhere.
 const VIDEO_TYPES = {
@@ -450,7 +453,7 @@ async function exportVideo(format = 'webm') {
   let enc = null;
   try {
     const mod = await import('./videoexport.js');
-    if (await mod.canEncode(format, VIDEO_SIZE, transparent)) enc = mod;
+    if (await mod.canEncode(format, VIDEO_SIZE, LOOP_FPS, transparent)) enc = mod;
   } catch { /* module failed to load: use the fallback */ }
   const type = !enc && window.MediaRecorder && VIDEO_TYPES[format].find((t) => MediaRecorder.isTypeSupported(t));
   if (!enc && !type) {
@@ -465,11 +468,16 @@ async function exportVideo(format = 'webm') {
   const cycles = Math.max(1, Math.ceil((MIN_CLIP * state.speed) / P)); // whole loops, at least MIN_CLIP long
   const D = P * cycles;                                             // clip, animation seconds
   const real = D / state.speed;                                     // clip, video seconds
-  const frames = Math.max(2, Math.round(real * LOOP_FPS));
+  // real-time fallback: pick a size and a frame rate this device can draw on time (a late frame is a stutter)
+  paused = true;                            // from here on the export drives the character
+  const live = enc ? null : await pickVideoSize(transparent).catch(() => ({ size: 720, fps: 30 }));
+  const fps = live ? live.fps : LOOP_FPS;
+  // The loop is cut into a whole number of frames, and the file plays them at exactly `fps`: an odd
+  // rate like 59.4 would make the player repeat a frame now and then. The length changes by under 1%.
+  const frames = Math.max(2, Math.round(real * fps));
   const stepReal = real / frames, stepAnim = D / frames;
   const noPointer = { x: 0, y: 0, active: false };
 
-  paused = true;
   hero.beginLoop(state, D);
   // warm-up over whole clips so springy parts (ears, antennas) settle into the loop
   const warm = D * Math.max(1, Math.ceil(3 / D));
@@ -490,17 +498,16 @@ async function exportVideo(format = 'webm') {
       const canvasEl = renderExport(VIDEO_SIZE, transparent);
       let shown = -1;
       blob = await enc.encodeLoop({
-        format, canvas: canvasEl, frames, fps: frames / real, transparent,
+        format, canvas: canvasEl, frames, fps, transparent,
         drawFrame: () => { nextPose(); renderExport(VIDEO_SIZE, transparent); },
         onProgress: (p) => { const pc = Math.round(p * 100); if (pc >= shown + 5) { shown = pc; toast(`Rendering video… ${pc}%`); } },
       });
     } else {
-      // real-time fallback: pick a size this device can draw on time (a late frame is a stutter)
-      const size = await pickVideoSize(transparent);
+      const { size } = live;
       const out = renderExport(size, transparent);
       const stream = out.captureStream(0);
       videoTrack = stream.getVideoTracks()[0];
-      rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 16e6 });
+      rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: fps > 30 ? 24e6 : 16e6 });
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       rec.onerror = (e) => { failed = failed || (e.error || new Error('recorder error')); };
       stopped = new Promise((r) => { rec.onstop = r; });
@@ -510,9 +517,9 @@ async function exportVideo(format = 'webm') {
         nextPose();
         renderExport(size, transparent);
         videoTrack.requestFrame();
-        if (k % 6 === 0) toast(`Rendering video… ${Math.round((k / frames) * 100)}%`);
+        if (k % 12 === 0) toast(`Rendering video… ${Math.round((k / frames) * 100)}%`);
         // frames go out at video speed so the encoder timestamps match the clip
-        const wait = t0 + (k + 1) * stepReal * 1000 - performance.now();
+        const wait = t0 + ((k + 1) * 1000) / fps - performance.now();
         await new Promise((r) => setTimeout(r, Math.max(0, wait)));
       }
     }

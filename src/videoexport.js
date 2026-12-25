@@ -8,11 +8,11 @@ import {
 
 const CODEC = { mp4: 'avc', webm: 'vp9' };
 
-/** Can this browser encode the format at this size (with alpha for transparent WebM)? */
-export async function canEncode(format, size, transparent) {
+/** Can this browser encode the format at this size and frame rate (with alpha for transparent WebM)? */
+export async function canEncode(format, size, fps, transparent) {
   if (typeof VideoEncoder === 'undefined') return false;
   try {
-    return await canEncodeVideo(CODEC[format], { width: size, height: size, quality: QUALITY_VERY_HIGH, alpha: transparent ? 'keep' : 'discard' });
+    return await canEncodeVideo(CODEC[format], { width: size, height: size, frameRate: fps, quality: QUALITY_VERY_HIGH, alpha: transparent ? 'keep' : 'discard' });
   } catch {
     return false;
   }
