@@ -1,36 +1,65 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Character } from './character.js';
-import { createUI, STAGES } from './ui.js';
+import * as characterModule from './character.js';
+import * as uiModule from './ui.js';
 import { createStageBar } from './stagebar.js';
 import { createActionMenu } from './exportmenu.js';
 import { createEmbedModal } from './embedmodal.js';
-import { createHalo } from './halo.js';
-import { createAbout } from './about.js';
-import { createRoadmap } from './roadmap.js';
+import * as haloModule from './halo.js';
+import * as shadowModule from './shadow.js';
+import * as aboutModule from './about.js';
+import * as roadmapModule from './roadmap.js';
 import { track, trackSetting, characterSummary, ANALYTICS_AVAILABLE, getConsent, setConsent } from './analytics.js';
 import { createCookieBanner } from './cookiebanner.js';
 import { createPrivacyModal } from './privacymodal.js';
-import { DEFAULTS, PRESETS, PALETTE, presetState } from './presets.js';
-import { SHAPES } from './sdf.js';
-import { normalizeMaterial } from './materials.js';
-import { EMOTIONS, ANIMS } from './animations.js';
+import * as presetsModule from './presets.js';
+import * as sdfModule from './sdf.js';
+import * as materialsModule from './materials.js';
+import * as animationsModule from './animations.js';
 import './style.css';
+
+// Modules the dev server swaps in place on save (no page reload, see the end of this file):
+// their exports live in variables so a fresh copy of the module can replace them.
+let { Character } = characterModule;
+let { createUI, STAGES } = uiModule;
+let { createHalo } = haloModule;
+let { createShadow } = shadowModule;
+let { createAbout } = aboutModule;
+let { createRoadmap } = roadmapModule;
+let { DEFAULTS, PRESETS, PALETTE, presetState } = presetsModule;
+let { SHAPES } = sdfModule;
+let { normalizeMaterial } = materialsModule;
+let { EMOTIONS, ANIMS } = animationsModule;
+// after a save that needs a full page reload, the page comes back where it was (camera, panel scroll, no intro)
+const HOT = import.meta.hot ? readHotSnapshot() : null;
+function readHotSnapshot() {
+  try {
+    const raw = sessionStorage.getItem('claymates.hot');
+    sessionStorage.removeItem('claymates.hot');
+    const snap = raw && JSON.parse(raw);
+    return snap && Date.now() - snap.at < 15000 ? snap : null;
+  } catch { return null; }
+}
 
 /* ---------------- state ---------------- */
 function loadFromHash() {
   try {
     if (location.hash.length > 2) {
       const json = decodeURIComponent(escape(atob(location.hash.slice(1))));
-      return { ...DEFAULTS, ...JSON.parse(json) };
+      const saved = JSON.parse(json);
+      // codes embedded on other sites before the shadow existed keep looking as they did
+      if (EMBED && !('shadow' in saved)) saved.shadow = false;
+      // the old hand-sculpted bumps are gone: links saved with them open with a smooth body
+      delete saved.wobble; delete saved.seed;
+      return { ...DEFAULTS, ...saved };
     }
   } catch { /* ignore broken links */ }
   return null;
 }
-const state = loadFromHash() || presetState(0); // opens with the first preset (Кубик)
 // embed mode (?embed): only the character, transparent background — used by the <iframe> code
 const EMBED = new URLSearchParams(location.search).has('embed');
+const state = loadFromHash() || presetState(0); // opens with the first preset (Кубик)
 // ?demo plays a scripted tour for recording a promo video (src/demo.js); ?demo&record records the tab
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has('demo');   // dev server only
 if (EMBED) document.body.classList.add('embed');
@@ -75,23 +104,29 @@ rim.position.set(-3, 3, -3);
 scene.add(rim);
 
 
-const hero = new Character();
+let hero = new Character();
 scene.add(hero.root, hero.fx);
 
 // soft screen-space halo for the glow material (same on screen, in PNG and in video)
-const halo = createHalo(renderer);
+let halo = createHalo(renderer);
 scene.add(halo.mesh);
+// soft contact shadow on the floor (one plane, shared by the screen and the export renderer)
+let shadow = createShadow();
+scene.add(shadow.mesh);
+const updateShadow = () => shadow.update(hero, { on: state.shadow, color: state.color, glow: state.material === 'glow' });
 let exp = null;   // export renderer, created on the first export (see renderExport)
 function draw() {
   if (exp) exp.halo.mesh.visible = false;
-  halo.prepare(scene, camera, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx] });
+  updateShadow();
+  halo.prepare(scene, camera, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx, shadow.mesh] });
   renderer.render(scene, camera);
 }
 
 /* ---------------- rebuild pipeline ---------------- */
-const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'wobble', 'seed']);
-const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor']);
-const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow']);
+// the limb settings below move or resize the limb roots that are part of the body mesh
+const MESH_KEYS = new Set(['shape', 'width', 'height', 'depth', 'taper', 'arms', 'armY', 'armGap', 'legs', 'legLength', 'legGap', 'limbThick']);
+const MAT_KEYS = new Set(['color', 'color2', 'accColor', 'glassColor', 'material', 'limbSame', 'limbColor', 'armMat', 'legMat']);
+const RUNTIME_KEYS = new Set(['emotion', 'anim', 'speed', 'blink', 'follow', 'shadow']);
 const SCENE_KEYS = new Set();
 const pending = { mesh: null, mat: false, parts: false, scene: false };
 
@@ -143,7 +178,7 @@ function frameCharacter() {
   if (EMBED) {
     // small square frame: fit the whole character (headwear and arms included) with a margin
     const H = hero.baseY + hero.legH + (b.max.y - b.min.y) + (state.head !== 'none' ? 0.45 * state.accSize : 0);
-    const W = (b.max.x - b.min.x) + (state.arms !== 'none' ? 0.7 * state.armLength : 0.2);
+    const W = (b.max.x - b.min.x) + (state.arms !== 'none' ? 0.7 * state.armLength + 2 * state.armGap : 0.2);
     const half = Math.max(H, W / Math.max(camera.aspect, 0.01)) * 0.6;
     const d = half / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const dir = camera.position.clone().sub(controls.target).normalize();
@@ -158,13 +193,14 @@ function frameCharacter() {
 }
 
 /* ---------------- UI ---------------- */
-const ui = createUI({
+const uiOptions = {
   state,
   onChange,
   onRandom: () => { randomize(); track('random_character', characterSummary(state)); },
   onTab: (tab) => track('tab_open', { tab }),
-  onPreset: (i) => { track('preset_select', { preset: PRESETS[i].name }); Object.assign(state, presetState(i)); hero.clearParticles(); rebuildAll(); ui.refresh(); saveHashSoon(); },
-});
+  onPreset: (i) => { track('preset_select', { preset: PRESETS[i].name }); Object.assign(state, presetState(i), { shadow: state.shadow }); hero.clearParticles(); rebuildAll(); ui.refresh(); saveHashSoon(); },
+};
+let ui = createUI(uiOptions);
 
 /* ---------------- stage bar: Дизайн / Анимация ---------------- */
 const stageItems = STAGES.map((st, i) => ({ id: st.id, title: st.title, key: String(i + 1) }));
@@ -196,7 +232,7 @@ window.addEventListener('hashchange', () => {
 
 let hashTimer = 0;
 function diffState() {
-  const d = {};
+  const d = { shadow: state.shadow };   // always written: see loadFromHash
   for (const k in DEFAULTS) if (state[k] !== DEFAULTS[k]) d[k] = state[k];
   return d;
 }
@@ -238,7 +274,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 function randomize() {
   Object.assign(state, {
     shape: pick(Object.keys(SHAPES)), width: rnd(0.85, 1.2), height: rnd(0.85, 1.2), depth: rnd(0.8, 1.15),
-    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5), wobble: rnd(0.1, 0.7), seed: (Math.random() * 1000) | 0,
+    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5),
     color: pick(PALETTE), material: pick(['matte', 'glass', 'glass', 'glow', 'plush']), color2: pick(PALETTE),
     eyes: pick(['dots', 'dots', 'googly', 'ovals', 'lines', 'pixel']), eyeSize: rnd(0.8, 1.3), eyeSpacing: rnd(0.26, 0.5), faceY: rnd(0.45, 0.66),
     arms: pick(['stubby', 'noodle', 'none']), legs: pick(['stubby', 'thin', 'none', 'stubby']),
@@ -272,11 +308,21 @@ const cookieBanner = privacyModal ? createCookieBanner({ onChoice: (granted) => 
 if (cookieBanner && !getConsent() && !DEMO) setTimeout(function waitIntro() {
   if (document.body.classList.contains('intro')) setTimeout(waitIntro, 300); else setTimeout(() => cookieBanner.open(), 700);
 }, 300);
-const roadmap = EMBED ? null : createRoadmap();
-createAbout(document.getElementById('about'), {
+let roadmap = EMBED ? null : createRoadmap();
+const aboutOptions = {
   ...(cookieBanner ? { onCookies: () => cookieBanner.open() } : {}),
   ...(roadmap ? { onRoadmap: () => roadmap.open() } : {}),
-});
+};
+createAbout(document.getElementById('about'), aboutOptions);
+// the roadmap's characters take a moment to build: start on the top ones once the intro is over and
+// the page is idle, and on all of them as soon as the «i» tooltip that leads to the roadmap is near
+if (roadmap && !DEMO) {
+  setTimeout(function waitIntro() {
+    if (document.body.classList.contains('intro')) setTimeout(waitIntro, 300); else setTimeout(() => roadmap.prewarm(), 1500);
+  }, 300);
+  const all = () => roadmap.prewarm(Infinity);
+  for (const ev of ['pointerenter', 'pointerdown', 'focusin']) document.getElementById('about').addEventListener(ev, all);
+}
 
 const embedModal = createEmbedModal({
   getHash: encodeState,
@@ -320,7 +366,8 @@ function renderExport(size, transparent) {
   scene.environment = e.env;
   scene.background = transparent ? null : SITE_BG;
   halo.mesh.visible = false;              // the on-screen halo belongs to the other renderer
-  e.halo.prepare(scene, e.cam, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx] });
+  updateShadow();
+  e.halo.prepare(scene, e.cam, { on: state.material === 'glow', c1: state.color, c2: state.color2, hide: [hero.fx, shadow.mesh] });
   e.r.render(scene, e.cam);
   e.halo.mesh.visible = false;
   scene.environment = env; scene.background = bg;
@@ -546,13 +593,22 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 rebuildAll();
+if (HOT) {
+  // back from a dev-server reload: same camera angle and panel scroll as before the save
+  camera.position.fromArray(HOT.cam);
+  controls.target.fromArray(HOT.target);
+  controls.update();
+  const ctrl = document.getElementById('controls');
+  requestAnimationFrame(() => { ctrl.scrollTop = HOT.scroll || 0; });
+  if (HOT.roadmap && roadmap) roadmap.open();
+}
 resize();
 
 const clock = new THREE.Clock();
 /* ---------------- intro ----------------
    On load the character pops up in the middle of the screen (UI hidden, panel closed),
    then glides to its usual place while the panel, presets and tab bar come in with it. */
-const INTRO = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const INTRO = !HOT && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeOutBack = (k) => { const c = 1.9; return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2; };
 let introT = INTRO ? 0 : -1, revealed = false;
 // the character glides to its place while the panel, presets and tab bar come in
@@ -562,6 +618,13 @@ function revealUI() {
   document.body.classList.remove('intro');
 }
 hero.root.scale.setScalar(INTRO ? 0.001 : 1);
+if (HOT) {
+  // the panel is already in place: no slide-in transitions this time
+  const still = document.createElement('style');
+  still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }';
+  document.head.appendChild(still);
+  requestAnimationFrame(() => requestAnimationFrame(() => still.remove()));
+}
 if (!INTRO) revealUI();
 
 // embeds: don't draw while the iframe is scrolled out of view
@@ -633,5 +696,103 @@ if (import.meta.env.DEV && DEMO && !EMBED) {   // the whole branch (and demo.js)
   import('./demo.js').then((d) => {
     if (new URLSearchParams(location.search).has('record')) d.setupRecording(replayIntro);
     else d.playTour();
+  });
+}
+
+/* ---------------- dev server: live updates on save ----------------
+   CSS is swapped by Vite itself. Saving the character's code (shapes, mesher, materials,
+   emotions and animations, accessories), the settings panel, the presets, the glow halo, the shadow,
+   the roadmap drawer or the «i» badge
+   swaps that code into the running page: the character is rebuilt in place, with the same
+   settings, camera and panel. Any other file reloads the page, which then comes back exactly
+   where it was (see HOT above). None of this is in the production build. */
+if (import.meta.hot) {
+  const hot = { character: false, ui: false, halo: false, shadow: false, roadmap: false, about: false };
+  let queued = false;
+  function applyHotUpdate() {
+    queued = false;
+    if (recording) { setTimeout(applyHotUpdate, 500); queued = true; return; } // finish the video first
+    state.material = normalizeMaterial(state.material);
+    if (hot.halo) {
+      scene.remove(halo.mesh);
+      halo = createHalo(renderer);
+      scene.add(halo.mesh);
+    }
+    if (hot.shadow) {
+      scene.remove(shadow.mesh);
+      shadow.dispose();
+      shadow = createShadow();
+      scene.add(shadow.mesh);
+    }
+    if (hot.character) {
+      const old = hero;
+      old.clearParticles();
+      scene.remove(old.root, old.fx);
+      hero = new Character();
+      hero.root.scale.copy(old.root.scale);   // mid-intro: keep the pop-in going
+      scene.add(hero.root, hero.fx);
+      window.__claymates.hero = hero;
+    }
+    if (hot.ui) {
+      // fresh containers drop the old panel's listeners along with its markup
+      const ctrl = document.getElementById('controls'), scroll = ctrl.scrollTop;
+      for (const id of ['tabs', 'controls', 'presets']) {
+        const el = document.getElementById(id);
+        el.replaceWith(el.cloneNode(false));
+      }
+      ui = createUI(uiOptions);
+      document.getElementById('controls').scrollTop = scroll;
+    }
+    if (hot.roadmap && roadmap) {
+      // the roadmap drawer: a fresh one replaces the old, and stays open if it was open
+      const wasOpen = document.body.classList.contains('roadmap-open');
+      const old = document.querySelectorAll('.rm');
+      roadmap.close();
+      old.forEach((el) => el.remove());
+      roadmap = createRoadmap();
+      if (wasOpen) roadmap.open();
+    }
+    if (hot.about) {
+      const el = document.getElementById('about');
+      const fresh = el.cloneNode(false);
+      el.replaceWith(fresh);
+      createAbout(fresh, aboutOptions);
+    }
+    if (hot.character) rebuildAll();
+    for (const k in hot) hot[k] = false;
+    if (!paused) draw();
+  }
+  function queue(kind) {
+    hot[kind] = true;
+    if (!queued) { queued = true; requestAnimationFrame(applyHotUpdate); }
+  }
+  import.meta.hot.accept(
+    ['./character.js', './ui.js', './halo.js', './presets.js', './sdf.js', './materials.js', './animations.js', './roadmap.js', './about.js', './shadow.js'],
+    ([character, uiMod, haloMod, presets, sdf, materials, animations, roadmapMod, aboutMod, shadowMod]) => {
+      if (shadowMod) { createShadow = shadowMod.createShadow; queue('shadow'); }
+      if (roadmapMod) { createRoadmap = roadmapMod.createRoadmap; queue('roadmap'); }
+      if (aboutMod) { createAbout = aboutMod.createAbout; queue('about'); }
+      if (presets) ({ DEFAULTS, PRESETS, PALETTE, presetState } = presets);
+      if (sdf) ({ SHAPES } = sdf);
+      if (materials) ({ normalizeMaterial } = materials);
+      if (animations) ({ EMOTIONS, ANIMS } = animations);
+      if (haloMod) { createHalo = haloMod.createHalo; queue('halo'); }
+      if (uiMod) { ({ createUI, STAGES } = uiMod); queue('ui'); }
+      if (character) { Character = character.Character; queue('character'); }
+    },
+  );
+  // a save that the code above can't take reloads the page: remember where we are
+  import.meta.hot.on('vite:beforeFullReload', () => {
+    clearTimeout(hashTimer);
+    history.replaceState(null, '', '#' + encodeState());
+    try {
+      sessionStorage.setItem('claymates.hot', JSON.stringify({
+        at: Date.now(),
+        cam: camera.position.toArray(),
+        target: controls.target.toArray(),
+        scroll: document.getElementById('controls').scrollTop,
+        roadmap: document.body.classList.contains('roadmap-open'),
+      }));
+    } catch { /* private mode: a plain reload */ }
   });
 }

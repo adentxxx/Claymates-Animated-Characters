@@ -5,26 +5,6 @@ import * as THREE from 'three';
 const { sqrt, abs, max, min, floor } = Math;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/* ---------------- noise (for hand-made clay wobble) ---------------- */
-function hash3(i, j, k, s) {
-  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1440662683) ^ Math.imul(s, 2654435761);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return ((h >>> 0) & 0xffff) / 32767.5 - 1;
-}
-export function noise3(x, y, z, s = 0) {
-  const xi = floor(x), yi = floor(y), zi = floor(z);
-  let fx = x - xi, fy = y - yi, fz = z - zi;
-  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
-  const a = hash3(xi, yi, zi, s), b = hash3(xi + 1, yi, zi, s);
-  const c = hash3(xi, yi + 1, zi, s), d = hash3(xi + 1, yi + 1, zi, s);
-  const e = hash3(xi, yi, zi + 1, s), f = hash3(xi + 1, yi, zi + 1, s);
-  const g = hash3(xi, yi + 1, zi + 1, s), h = hash3(xi + 1, yi + 1, zi + 1, s);
-  const x1 = a + (b - a) * fx, x2 = c + (d - c) * fx, x3 = e + (f - e) * fx, x4 = g + (h - g) * fx;
-  const y1 = x1 + (x2 - x1) * fy, y2 = x3 + (x4 - x3) * fy;
-  return y1 + (y2 - y1) * fz;
-}
-
 /* ---------------- primitives ---------------- */
 const smax = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return max(a, b) + h * h * k * 0.25; };
 const smin = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25; };
@@ -100,12 +80,17 @@ function thicknessMap(key, f2) {
       a[j * nx + i] = sum / (2 * R + 1);
     }
   }
+  // Catmull-Rom (bicubic) sampling: its slope is continuous across grid cells. Bilinear sampling
+  // kinked the surface at every cell edge, which glossy reflections showed as jagged streaks.
+  const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const at = (i, j) => a[clamp(j, 0, ny - 1) * nx + clamp(i, 0, nx - 1)];
   const sample = (x, y) => {
     const fx = (x - x0) / st, fy = (y - y0) / st;
     const i = floor(fx), j = floor(fy);
     if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) return 0;
-    const tx = fx - i, ty = fy - j, o = j * nx + i;
-    return (a[o] * (1 - tx) + a[o + 1] * tx) * (1 - ty) + (a[o + nx] * (1 - tx) + a[o + nx + 1] * tx) * ty;
+    const tx = fx - i, ty = fy - j;
+    const row = (jj) => cr(at(i - 1, jj), at(i, jj), at(i + 1, jj), at(i + 2, jj), tx);
+    return max(cr(row(j - 1), row(j), row(j + 1), row(j + 2), ty), 0);
   };
   THICK.set(key, sample);
   return sample;
@@ -121,13 +106,50 @@ function inflate(key, f2, x, y, z, h0, infl, rr) {
 }
 
 const tri2b = (x, y) => tri2(x, y - 0.8, 0.9);
-// averaging the 2D distance around a small ring also rounds the concave corners between the rays
-const STAR_RING = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * 0.09, Math.sin(i * Math.PI / 4) * 0.09]);
-const star2b = (x, y) => {
-  let d = star2(x, y - 0.95, 0.88, 0.5) * 2;
-  for (const [ox, oy] of STAR_RING) d += star2(x + ox, y - 0.95 + oy, 0.88, 0.5);
-  return d / 10;
+// Outside a concave corner (the notch between two rays) the exact 2D distance has a crease along
+// the bisector, which the rounded rim turns into a hard line in the shading. Averaging the distance
+// around a ring rounds it off: a small ring everywhere, a wide one near the outline, where the
+// surface is shaped by this distance (deeper inside, only the blurred thickness map matters).
+const ring = (n, r) => Array.from({ length: n }, (_, i) => [Math.cos(i * 2 * Math.PI / n) * r, Math.sin(i * 2 * Math.PI / n) * r]);
+const STAR_RING = ring(8, 0.09);
+const STAR_RING_WIDE = [...ring(8, 0.11), ...ring(12, 0.22)];
+const star2avg = (x, y) => {
+  const yy = y - 0.95;
+  const c = star2(x, yy, 0.88, 0.5);
+  if (c < -0.4) {
+    let d = c * 2;
+    for (const [ox, oy] of STAR_RING) d += star2(x + ox, yy + oy, 0.88, 0.5);
+    return d / 10;
+  }
+  let d = c * 2;
+  for (const [ox, oy] of STAR_RING_WIDE) d += star2(x + ox, yy + oy, 0.88, 0.5);
+  return d / (STAR_RING_WIDE.length + 2);
 };
+// The averaged distance costs up to 22 star distances per call, and the mesher calls it hundreds of
+// thousands of times on every change. It depends on nothing the settings change, so it is read
+// from a fine table (made once, the first time a star is built), sampled bicubically: no kinks.
+function table2(f, x0, y0, x1, y1, st) {
+  let a = null;
+  const nx = Math.ceil((x1 - x0) / st) + 1, ny = Math.ceil((y1 - y0) / st) + 1;
+  const cr = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  return (x, y) => {
+    const fx = (x - x0) / st, fy = (y - y0) / st;
+    const i = floor(fx), j = floor(fy);
+    if (i < 1 || j < 1 || i >= nx - 2 || j >= ny - 2) return f(x, y);    // outside the table: far from the outline
+    if (!a) {
+      a = new Float32Array(nx * ny);
+      for (let jj = 0; jj < ny; jj++) for (let ii = 0; ii < nx; ii++) a[jj * nx + ii] = f(x0 + ii * st, y0 + jj * st);
+    }
+    const tx = fx - i, ty = fy - j;
+    let o = (j - 1) * nx + i;
+    const r0 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r1 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r2 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx); o += nx;
+    const r3 = cr(a[o - 1], a[o], a[o + 1], a[o + 2], tx);
+    return cr(r0, r1, r2, r3, ty);
+  };
+}
+const star2b = table2(star2avg, -1.35, -0.55, 1.35, 2.35, 0.01);
 
 /* ---------------- shape catalogue ---------------- */
 export const SHAPES = {
@@ -162,7 +184,7 @@ export const SHAPES = {
 export function makeSDF(st) {
   const S = SHAPES[st.shape] || SHAPES.drop;
   const sx = st.width, sy = st.height, sz = st.depth * S.depth;
-  const taper = st.taper, wob = st.wobble, seed = st.seed | 0;
+  const taper = st.taper;
   const ks = min(sx, sy, sz);
   return (x, y, z) => {
     const py = y / sy;
@@ -170,11 +192,7 @@ export function makeSDF(st) {
     if (wf < 0.3) wf = 0.3;
     const px = x / (sx * wf);
     const pz = z / (sz * wf);
-    let d = S.f(px, py, pz) * ks * min(wf, 1);
-    if (wob > 0 && d < 0.3 && d > -0.3) {
-      d += wob * 0.055 * (noise3(x * 2.1, y * 2.1, z * 2.1, seed) + 0.45 * noise3(x * 4.7, y * 4.7, z * 4.7, seed + 7));
-    }
-    return d;
+    return S.f(px, py, pz) * ks * min(wf, 1);
   };
 }
 
@@ -235,4 +253,58 @@ export class Surface {
     if (!h || !g) return 0.15;
     return (h.p.x - g.p.x) / 2;
   }
+}
+
+/* ---------------- tight bounds by ray marching ---------------- */
+// Extremes of the surface along each axis, found by marching a grid of rays from every side of a
+// loose box. Within ~1 mm of the true extremes, and independent of any mesh.
+export function tightBox(sdf, loose, n = 24) {
+  const [lx0, ly0, lz0] = loose.min, [lx1, ly1, lz1] = loose.max;
+  const march = (ox, oy, oz, dx, dy, dz, maxT) => {
+    let t = 0;
+    for (let i = 0; i < 160; i++) {
+      const d = sdf(ox + dx * t, oy + dy * t, oz + dz * t);
+      if (d < 0.0006) return t;
+      t += max(d * 0.7, 0.0015);
+      if (t > maxT) break;
+    }
+    return -1;
+  };
+  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  const lo = [lx0, ly0, lz0], hi = [lx1, ly1, lz1];
+  for (let ax = 0; ax < 3; ax++) {
+    const u = (ax + 1) % 3, v = (ax + 2) % 3, len = hi[ax] - lo[ax];
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+      const p = [0, 0, 0];
+      p[u] = lo[u] + (hi[u] - lo[u]) * i / n;
+      p[v] = lo[v] + (hi[v] - lo[v]) * j / n;
+      for (const s of [1, -1]) {
+        p[ax] = s > 0 ? lo[ax] : hi[ax];
+        const d = [0, 0, 0]; d[ax] = s;
+        const t = march(p[0], p[1], p[2], d[0], d[1], d[2], len);
+        if (t < 0) continue;
+        const c = p[ax] + s * t;
+        if (s > 0) { if (c < mn[ax]) mn[ax] = c; } else if (c > mx[ax]) mx[ax] = c;
+      }
+    }
+  }
+  return new THREE.Box3(new THREE.Vector3(...mn), new THREE.Vector3(...mx));
+}
+
+/* ---------------- limb roots ---------------- */
+// Every limb grows out of a short stump that is part of the body: a capsule of the limb's own
+// radius from inside the body out to the limb's pivot, blended into the body with a wide smooth
+// union. The union makes a soft fillet that settles onto the stump, so the body turns into the
+// limb's round cross-section with no crease, and the limb (an open tube pivoting at the stump's
+// end) closes onto the stump's rounded end whichever way it swings.
+export function withLimbRoots(sdf, roots) {
+  if (!roots.length) return sdf;
+  return (x, y, z) => {
+    let d = sdf(x, y, z);
+    for (const r of roots) {
+      const b = capsule(x, y, z, r.a.x, r.a.y, r.a.z, r.b.x, r.b.y, r.b.z, r.r);
+      if (b - d < r.k) d = smin(d, b, r.k);   // otherwise the union equals the body
+    }
+    return d;
+  };
 }

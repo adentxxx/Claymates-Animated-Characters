@@ -101,6 +101,16 @@ const MATERIAL_ICONS = {
   plush: '<path stroke-linejoin="round" stroke-width="1.6" d="M33.2 20.0 L31.1 22.5 L31.9 25.7 L28.9 27.1 L28.2 30.3 L24.9 30.3 L22.9 32.9 L20.0 31.4 L17.1 32.9 L15.1 30.3 L11.8 30.3 L11.1 27.1 L8.1 25.7 L8.9 22.5 L6.8 20.0 L8.9 17.5 L8.1 14.3 L11.1 12.9 L11.8 9.7 L15.1 9.7 L17.1 7.1 L20.0 8.6 L22.9 7.1 L24.9 9.7 L28.2 9.7 L28.9 12.9 L31.9 14.3 L31.1 17.5Z"/>',
 };
 
+// arms and legs can take any material, or follow the body
+const SAME_ICON = '<circle cx="20" cy="20" r="12.5" fill="none" stroke-width="3"/><path d="M14.5 17h11M14.5 23h11" fill="none" stroke-width="3" stroke-linecap="round"/>';
+const LIMB_MATERIALS = [{ v: 'same', label: 'As body', icon: SAME_ICON }, ...Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' }))];
+
+// face pieces: solid on top of the body, or drawn flat on its surface (seen from the side)
+const FACE_STYLES = [
+  { v: 'volume', label: '3D', icon: '<path d="M10 22a10 10 0 0 1 20 0Z"/><path d="M5 26.5h30" fill="none" stroke-width="3" stroke-linecap="round"/>' },
+  { v: 'flat', label: 'Flat', icon: '<path d="M12.5 21h15" fill="none" stroke-width="3.6" stroke-linecap="round"/><path d="M5 26.5h30" fill="none" stroke-width="3" stroke-linecap="round"/>' },
+];
+
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
 const TABS = [
@@ -110,7 +120,6 @@ const TABS = [
     { key: 'height', type: 'slider', label: 'Height', min: 0.6, max: 1.6, step: 0.01, mesh: true },
     { key: 'depth', type: 'slider', label: 'Depth', min: 0.45, max: 1.5, step: 0.01, mesh: true },
     { key: 'taper', type: 'slider', label: 'Taper', min: -0.8, max: 0.9, step: 0.01, mesh: true },
-    { key: 'wobble', type: 'slider', label: 'Hand-sculpted', min: 0, max: 1.2, step: 0.01, mesh: true },
   ] },
   { id: 'emotion', label: 'Emotion', controls: [
     { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
@@ -118,9 +127,12 @@ const TABS = [
   { id: 'material', label: 'Material', controls: [
     { key: 'material', type: 'iconGrid', options: Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' })) },
     { key: 'color', type: 'color', label: 'Body color', palette: PALETTE },
-    { key: 'color2', type: 'color', label: 'Second gradient color', palette: PALETTE, showIf: (s) => s.material === 'glow' },
-    { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body' },
+    { key: 'color2', type: 'color', label: 'Second gradient color', palette: PALETTE, showIf: (s) => s.material === 'glow' || (s.arms !== 'none' && s.armMat === 'glow') || (s.legs !== 'none' && s.legMat === 'glow') },
+    { key: 'armMat', type: 'iconGrid', label: 'Arm material', options: LIMB_MATERIALS, showIf: (s) => s.arms !== 'none' },
+    { key: 'legMat', type: 'iconGrid', label: 'Leg material', options: LIMB_MATERIALS, showIf: (s) => s.legs !== 'none' },
+    { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body color' },
     { key: 'limbColor', type: 'color', label: 'Arm and leg color', palette: PALETTE, showIf: (s) => !s.limbSame },
+    { key: 'shadow', type: 'toggle', label: 'Shadow' },
   ] },
   { id: 'face', label: 'Face', controls: [
     { key: 'eyes', type: 'iconGrid', label: 'Eyes', options: [
@@ -130,13 +142,16 @@ const TABS = [
       { v: 'ovals', label: 'Ovals', icon: '<ellipse cx="13.5" cy="20" rx="4.8" ry="8.5"/><ellipse cx="26.5" cy="20" rx="4.8" ry="8.5"/>' },
       { v: 'lines', label: 'Lines', icon: '<rect x="11" y="10" width="5.5" height="20" rx="2.75"/><rect x="23.5" y="10" width="5.5" height="20" rx="2.75"/>' },
       { v: 'pixel', label: 'Pixels', icon: '<rect x="8.5" y="9.5" width="9" height="21" rx="2.5"/><rect x="22.5" y="9.5" width="9" height="21" rx="2.5"/>' }] },
+    { key: 'eyeStyle', type: 'iconGrid', label: 'Eye style', options: FACE_STYLES, showIf: (s) => s.eyes !== 'none' },
     { key: 'eyeSize', type: 'slider', label: 'Eye size', min: 0.5, max: 1.8, step: 0.01 },
     { key: 'eyeSpacing', type: 'slider', label: 'Eye spacing', min: 0.12, max: 0.8, step: 0.01 },
     { key: 'faceY', type: 'slider', label: 'Face height', min: 0.2, max: 0.85, step: 0.01 },
     { key: 'mouth', type: 'toggle', label: 'Mouth' },
+    { key: 'mouthStyle', type: 'iconGrid', label: 'Mouth style', options: FACE_STYLES, showIf: (s) => s.mouth },
     { key: 'mouthSize', type: 'slider', label: 'Mouth size', min: 0.5, max: 2, step: 0.01, showIf: (s) => s.mouth },
     { key: 'mouthGap', type: 'slider', label: 'Mouth position', min: 0, max: 1.2, step: 0.01, showIf: (s) => s.mouth },
     { key: 'brows', type: 'iconGrid', label: 'Brows', options: [{ v: 'off', label: 'None', icon: OFF_ICON }, { v: 'auto', label: 'By emotion', icon: OPT_ICONS.browAuto }, { v: 'on', label: 'Always', icon: OPT_ICONS.browOn }] },
+    { key: 'browStyle', type: 'iconGrid', label: 'Brow style', options: FACE_STYLES, showIf: (s) => s.brows !== 'off' },
     { key: 'blush', type: 'toggle', label: 'Blush' },
     { key: 'shine', type: 'toggle', label: 'Eye shine' },
   ] },
@@ -144,8 +159,10 @@ const TABS = [
     { key: 'arms', type: 'iconGrid', label: 'Arms', options: [{ v: 'none', label: 'None', icon: OFF_ICON }, { v: 'stubby', label: 'Chubby', icon: OPT_ICONS.armsStubby }, { v: 'noodle', label: 'Noodles', icon: OPT_ICONS.armsNoodle }] },
     { key: 'armLength', type: 'slider', label: 'Arm length', min: 0.5, max: 2, step: 0.01, showIf: (s) => s.arms !== 'none' },
     { key: 'armY', type: 'slider', label: 'Shoulder height', min: 0.15, max: 0.75, step: 0.01, showIf: (s) => s.arms !== 'none' },
+    { key: 'armGap', type: 'slider', label: 'Arm distance from body', min: 0, max: 0.4, step: 0.01, showIf: (s) => s.arms !== 'none' },
     { key: 'legs', type: 'iconGrid', label: 'Legs', options: [{ v: 'none', label: 'None', icon: OFF_ICON }, { v: 'stubby', label: 'Chubby', icon: OPT_ICONS.legsStubby }, { v: 'thin', label: 'Thin', icon: OPT_ICONS.legsThin }] },
     { key: 'legLength', type: 'slider', label: 'Leg length', min: 0.3, max: 2.2, step: 0.01, showIf: (s) => s.legs !== 'none' },
+    { key: 'legGap', type: 'slider', label: 'Leg distance from body', min: 0, max: 0.4, step: 0.01, showIf: (s) => s.legs !== 'none' },
     { key: 'limbThick', type: 'slider', label: 'Limb thickness', min: 0.6, max: 1.6, step: 0.01, showIf: (s) => s.legs !== 'none' || s.arms !== 'none' },
   ] },
   { id: 'acc', label: 'Accessories', controls: [

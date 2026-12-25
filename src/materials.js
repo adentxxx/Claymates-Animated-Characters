@@ -156,7 +156,8 @@ export function createBodyMaterial(kind, color, vertexColors = true, color2 = '#
       return glowMaterial(c, new THREE.Color(color2), vertexColors);
     case 'plush':
       m = new THREE.MeshPhysicalMaterial({ color: c.clone().multiplyScalar(0.8), vertexColors, roughness: 1, sheen: 1, sheenRoughness: 0.45, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.45) });
-      return addClaySurface(m, 0.006, 60);
+      // the grain is only an undercoat for the body's fur; on its own (glasses, ears) it looked like pimples
+      return addClaySurface(m, vertexColors ? 0.006 : 0, 60);
     case 'clay':
     default:
       m = new THREE.MeshPhysicalMaterial({ color: c, vertexColors, roughness: 0.6, clearcoat: 0.12, clearcoatRoughness: 0.55, sheen: 0.35, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.6) });
@@ -178,19 +179,22 @@ float furNoise(vec3 x){
 // fixed, non axis-aligned rotation so the noise grid never lines up with flat faces
 const mat3 FUR_ROT = mat3(0.788, -0.418, 0.452, 0.556, 0.787, -0.267, -0.244, 0.454, 0.857);
 `;
-export function createFurShells(color, count = 16, length = 0.065) {
+// limb: arms and legs have no vertex colours, and their strands grow from the unbent shape
+// (attribute `rest`), so the fur does not crawl over an arm while it bends
+export function createFurShells(color, { count = 16, length = 0.065, density = 95, limb = false } = {}) {
   const c = new THREE.Color(color);
   const mats = [];
   for (let i = 1; i <= count; i++) {
     const layer = i / count;
-    const m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, vertexColors: true, dithering: true });
-    const uniforms = { uLayer: { value: layer }, uLen: { value: length }, uDensity: { value: 95 } };
+    const m = new THREE.MeshStandardMaterial({ color: c, roughness: 1, vertexColors: !limb, dithering: true });
+    const uniforms = { uLayer: { value: layer }, uLen: { value: length }, uDensity: { value: density } };
+    m.userData.uniforms = uniforms;
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uLayer; uniform float uLen; varying vec3 vObjPos;')
+        .replace('#include <common>', `#include <common>\n${limb ? 'attribute vec3 rest;' : ''} uniform float uLayer; uniform float uLen; varying vec3 vObjPos;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vObjPos = position;
+          vObjPos = ${limb ? 'rest' : 'position'};
           transformed += normal * uLayer * uLen;
           transformed.y -= uLayer * uLayer * uLen * 0.35;`);
       sh.fragmentShader = sh.fragmentShader
@@ -206,7 +210,7 @@ export function createFurShells(color, count = 16, length = 0.065) {
         .replace('#include <color_fragment>', `#include <color_fragment>
           diffuseColor.rgb *= mix(0.55, 1.12, uLayer);`);
     };
-    m.customProgramCacheKey = () => 'fur-shell';
+    m.customProgramCacheKey = () => (limb ? 'fur-shell-limb' : 'fur-shell');
     mats.push(m);
   }
   return mats;
@@ -225,7 +229,13 @@ function blushAlpha() {
 
 /* Face & accessory materials */
 export function createFaceMaterials() {
+  // flat pieces are paint, not clay: no gloss; the offset keeps them clear of the body they lie on
+  const paint = (color, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness, envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   return {
+    flatInk: paint(0x15151c), flatWhite: paint(0xfafafa), flatPink: paint(0xff3d6e), flatTongue: paint(0xff6f8e),
+    flatShine: new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    // clay cords (mouth, brows): satin, sharp highlights made them look hollow; eyes use the glossy black
+    cord: new THREE.MeshStandardMaterial({ color: 0x15151c, roughness: 0.5, envMapIntensity: 0.7 }),
     black: new THREE.MeshPhysicalMaterial({ color: 0x15151c, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08 }),
     white: new THREE.MeshPhysicalMaterial({ color: 0xfafafa, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2 }),
     shine: new THREE.MeshBasicMaterial({ color: 0xffffff }),

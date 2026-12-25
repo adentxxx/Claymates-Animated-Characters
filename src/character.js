@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { makeSDF, Surface } from './sdf.js';
-import { buildBodyGeometry } from './mesher.js';
+import { makeSDF, Surface, tightBox } from './sdf.js';
+import { buildBodyGeometry, computeBounds, buildSocket, addSockets } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
+import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
+import { FaceMap, Decal, oval, pill, heart as flatHeart, arc, flatMouthGeometry, layFlatMouth, cordMouthGeometry, layCordMouth, mouthInside, cordArc, cordCross, cross } from './face.js';
 import { EMOTIONS, ANIMS, POSE_KEYS, newPose, computePose } from './animations.js';
 
 const V3 = THREE.Vector3;
@@ -11,6 +13,62 @@ const clamp = (v, a = -1, b = 1) => Math.max(a, Math.min(b, v));
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (x) => x * x * (3 - 2 * x);
 const FACE_KEYS = ['open', 'scale', 'brow', 'browLift', 'c', 'mo', 'w', 'smirk', 'wavy', 'tongue', 'blush'];
+
+const furLength = (thin) => (thin ? 0.03 : 0.045);   // shorter than on the body: limbs are small
+
+/* ---------- limb roots: the body flows into its arms and legs ---------- */
+// A limb attached to the body (distance from body 0) grows out of a short stump that is part of
+// the body mesh: a capsule of the limb's radius from inside the body out to the limb's pivot,
+// blended in with a wide smooth union (see buildSocket in mesher.js). The limb's top is a ball of the same
+// radius around the pivot, so it closes onto the stump's round end whichever way it turns.
+const STUMP_R = 0.993;    // stump radius, as a share of the limb's: the limb always covers it
+const ATTACHED = 0.005;   // distance from the body below which a limb grows out of it
+// How far out along dir (from p) the limb can start without touching the blend: the first point
+// whose distance from the bare body clears the stump's radius plus most of the blend width k.
+function clearOut(sdf, p, dir, r, k, lo, hi) {
+  const need = r * STUMP_R + k * 0.9;
+  for (let s = lo; s < hi; s += r * 0.1) {
+    if (sdf(p.x + dir.x * s, p.y + dir.y * s, p.z + dir.z * s) >= need) return s;
+  }
+  return hi;
+}
+// Where attached limbs pivot, in body space, from the bare body's surface. Each anchor runs from
+// inside the body (from) out to the pivot (pos); out is the stump's length past the surface.
+function limbAnchors(st, surf, box) {
+  const res = { arms: [], legs: [] };
+  const H = box.max.y - box.min.y;
+  if (st.arms !== 'none' && (st.armGap || 0) < ATTACHED) {
+    const r = armShape(st.arms, st.limbThick, st.armLength).r0;
+    const y = box.min.y + H * st.armY;
+    for (const side of [1, -1]) {
+      const hit = surf.side(y, side);
+      const p = hit ? new V3(hit.p.x - side * r * 0.15, y, hit.p.z * 0.5) : new V3(side * 0.4, y, 0);
+      // the arm pivots just outside the surface: a stump sticking out sideways would read as a
+      // second joint above the hanging arm. The blend fills the crease around the arm's root.
+      const dir = new V3(side, 0, 0);
+      const k = r * 0.9, out = r * 0.35;
+      res.arms.push({ side, r, k, out, pos: p.clone().addScaledVector(dir, out), from: p.clone().addScaledVector(dir, -r * 1.2) });
+    }
+  }
+  if (st.legs !== 'none' && (st.legGap || 0) < ATTACHED) {
+    const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
+    const stand = cfg.len * st.legLength;
+    const hw = surf.halfWidth(box.min.y + Math.min(0.2, H * 0.12));
+    const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
+    for (const side of [1, -1]) {
+      const hb = surf.bottom(side * hipX);
+      const yb = hb ? hb.p.y : box.min.y;
+      // as long as the blend needs to settle, but the foot keeps its sole and some of its rise
+      const room = stand + (yb - box.min.y) - Math.max(cfg.sole * t * 2.2, r * 1.1);
+      const k = r * 1.2, top = new V3(side * hipX, yb, 0), down = new V3(0, -1, 0);
+      const clear = clearOut(surf.sdf, top, down, r, k, r * 0.5, r * 2.6);
+      const out = Math.max(0, Math.min(clear, room));
+      res.legs.push({ side, r, k, out, pos: new V3(side * hipX, yb - out, 0), from: new V3(side * hipX, yb + r * 1.5, 0) });
+    }
+  }
+  return res;
+}
+const _m4 = new THREE.Matrix4(), _p = new V3();
 
 function mesh(geo, mat) {
   return new THREE.Mesh(geo, mat);
@@ -104,6 +162,7 @@ export class Character {
     this.ptr = { x: 0, y: 0 };
     this.baseY = 0;
     this.legH = 0;
+    this.armFur = []; this.legFur = [];
     this.arms = []; this.legs = []; this.eyes = []; this.brows = []; this.blushes = [];
     this.mouthKey = '';
     this.browVis = 0;
@@ -116,11 +175,23 @@ export class Character {
     // quality: 'high' | 'low' (fast preview while dragging) | a mesh cell size in world units
     const cell = typeof quality === 'number' ? quality : quality === 'low' ? 0.07 : 0.032;
     // meshing takes 100–300 ms: remember recent bodies, so going back to one is instant
-    const key = [st.shape, st.width, st.height, st.depth, st.taper, st.wobble, st.seed, cell].join('|');
+    // the limb roots are part of the body mesh, so the limb settings that move them are in the key
+    const arms = st.arms !== 'none' && (st.armGap || 0) < ATTACHED, legs = st.legs !== 'none' && (st.legGap || 0) < ATTACHED;
+    const limbKey = [arms && st.arms, arms && st.armY, legs && st.legs, legs && st.legLength, (arms || legs) && st.limbThick].join('|');
+    const key = [st.shape, st.width, st.height, st.depth, st.taper, limbKey, cell].join('|');
     let geo = BODY_CACHE.get(key);
     if (geo) { BODY_CACHE.delete(key); BODY_CACHE.set(key, geo); }      // most recently used last
     else {
+      // bounds and limb anchors come from the bare body, the mesh from the body with limb roots
+      const box = tightBox(sdf, computeBounds(sdf), quality === 'low' ? 16 : 24);   // a coarser probe while dragging
+      const anchors = limbAnchors(st, new Surface(sdf, box), box);
+      const roots = [...anchors.arms, ...anchors.legs].map((a) => ({ a: a.from, b: a.pos, r: a.r * STUMP_R, k: a.k }));
+      // the bare body from the grid, the stumps and their fillets as fine patches (see buildSocket)
       geo = buildBodyGeometry(sdf, cell, quality !== 'low');
+      const fine = quality === 'high' || cell < 0.05;        // drag previews and small roadmap characters: coarser
+      geo = addSockets(geo, roots.map((root) => buildSocket(sdf, root, fine)));
+      geo.userData.box = box;
+      geo.userData.anchors = anchors;
       geo.userData.cached = quality !== 'low';                       // drag previews are not kept
       if (geo.userData.cached) {
         BODY_CACHE.set(key, geo);
@@ -135,17 +206,18 @@ export class Character {
     if (prev !== geo && !prev.userData.cached) prev.dispose();
     this.bodyMesh.geometry = geo;
     for (const m of this.furGroup.children) m.geometry = geo;
-    this.syncBounds(geo);
     this.sdf = sdf;
-    this.box = geo.boundingBox.clone();
+    this.box = geo.userData.box.clone();          // the bare body: limb roots do not count
+    this.anchors = geo.userData.anchors;
     this.surf = new Surface(sdf, this.box);
+    this.faceMap = new FaceMap(this.surf);
     this.local.position.y = -this.box.min.y;
+    this.syncBounds();
   }
 
-  syncBounds(geo) {
-    const bb = geo.boundingBox;
-    const c = bb.getCenter(new V3());
-    for (const mat of [this.bodyMat, this.limbMat, this.partMat]) {
+  syncBounds() {
+    const bb = this.box;
+    for (const mat of [this.bodyMat, this.armMat, this.legMat, this.partMat]) {
       const u = mat && (mat.userData.uniforms || mat.uniforms);
       if (u && u.uYmin) { u.uYmin.value = bb.min.y; u.uYmax.value = bb.max.y; }
     }
@@ -154,13 +226,21 @@ export class Character {
   applyMaterial(st) {
     const kind = normalizeMaterial(st.material);
     this.kind = kind;
-    for (const m of [this.bodyMat, this.limbMat, this.partMat]) m && m.dispose();
+    for (const m of [this.bodyMat, this.armMat, this.legMat, this.partMat, ...this.armFur, ...this.legFur]) m && m.dispose();
     for (const s of this.furGroup.children) s.material.dispose();
     this.bodyMat = createBodyMaterial(kind, st.color, true, st.color2);
     this.partMat = createBodyMaterial(kind, st.color, false, st.color2);
-    this.limbMat = createBodyMaterial(kind, st.limbSame ? st.color : st.limbColor, false, st.color2);
+    // arms and legs: the body's material unless they have their own
+    const limbColor = st.limbSame ? st.color : st.limbColor;
+    const own = (k) => (k && k !== 'same' ? normalizeMaterial(k) : kind);
+    const armKind = own(st.armMat), legKind = own(st.legMat);
+    const fur = (k) => (k === 'plush' ? createFurShells(limbColor, { count: 12, length: 0.045, density: 110, limb: true }) : []);
+    this.armMat = createBodyMaterial(armKind, limbColor, false, st.color2);
+    this.legMat = createBodyMaterial(legKind, limbColor, false, st.color2);
+    this.armFur = fur(armKind); this.legFur = fur(legKind);
     this.bodyMesh.material = this.bodyMat;
     this.faceOff = kind === 'plush' ? 0.05 : 0;
+    this.flatOff = kind === 'plush' ? 0.066 : 0.004;      // flat pieces lie on the tips of the fur
     const geo = this.bodyMesh.geometry;
 
     this.furGroup.clear();
@@ -168,13 +248,14 @@ export class Character {
 
     // face ink: tinted strokes for the glow look, near-black otherwise
     const ink = kind === 'glow' ? new THREE.Color(st.color).lerp(new THREE.Color(st.color2), 0.3).multiplyScalar(0.55) : new THREE.Color(0x15151c);
-    this.fm.black.color.copy(ink);
+    this.fm.black.color.copy(ink); this.fm.flatInk.color.copy(ink); this.fm.cord.color.copy(ink);
     this.fm.mouth.color.copy(kind === 'glow' ? ink : new THREE.Color(0x3b1422));
-    this.fm.black.transparent = kind === 'glow'; this.fm.black.opacity = kind === 'glow' ? 0.85 : 1;
+    for (const m of [this.fm.black, this.fm.flatInk, this.fm.cord]) { m.transparent = kind === 'glow'; m.opacity = kind === 'glow' ? 0.85 : 1; }
 
-    if (this.box) this.syncBounds(geo);
+    if (this.box) this.syncBounds();
     const fix = (o) => {
-      if (o.userData.mat === 'limb') o.material = this.limbMat;
+      if (o.userData.mat === 'arm') o.material = this.armMat;
+      if (o.userData.mat === 'leg') o.material = this.legMat;
       if (o.userData.mat === 'part') o.material = this.partMat;
     };
     this.parts.traverse(fix);
@@ -199,7 +280,17 @@ export class Character {
     this.legGroup.traverse(visit);
   }
 
-  limbMesh(geo) { const m = mesh(geo, this.limbMat); m.userData.mat = 'limb'; return m; }
+  // an arm or a leg ('arm' | 'leg') with its fur, if it has any
+  addLimb(group, geo, which, thin) {
+    const m = mesh(geo, which === 'arm' ? this.armMat : this.legMat);
+    m.userData.mat = which;
+    group.add(m);
+    const shells = which === 'arm' ? this.armFur : this.legFur;
+    for (const s of shells) {
+      s.userData.uniforms.uLen.value = furLength(thin);
+      group.add(mesh(geo, s));
+    }
+  }
   partMesh(geo) { const m = mesh(geo, this.partMat); m.userData.mat = 'part'; return m; }
 
   buildParts(st) {
@@ -225,9 +316,38 @@ export class Character {
     this.syncTransmission();
   }
 
+  // the same eyes drawn on the surface: every mode is a list of flat shapes
+  buildFlatEyes(st) {
+    const fm = this.fm, s = st.eyeSize, ink = fm.flatInk;
+    for (const side of [1, -1]) {
+      const shine = (x, y, r, layer) => (st.shine ? [new Decal(oval(r * s, r * s), fm.flatShine, layer, x * s, y * s)] : []);
+      let base = [], pupil = [];
+      switch (st.eyes) {
+        case 'dots': base = [new Decal(oval(0.066 * s, 0.079 * s), ink), ...shine(0.022, 0.035, 0.015, 1)]; break;
+        case 'googly':
+          base = [new Decal(oval(0.13 * s, 0.1365 * s), fm.flatWhite)];
+          pupil = [new Decal(oval(0.066 * s, 0.066 * s), ink, 1), ...shine(0.024, 0.026, 0.015, 2)];
+          break;
+        case 'ovals': base = [new Decal(oval(0.051 * s, 0.088 * s), fm.flatWhite)]; break;
+        case 'lines': base = [new Decal(pill(0.044 * s, 0.129 * s, 0.022 * s), ink)]; break;
+        case 'pixel': base = [new Decal(pill(0.085 * s, 0.15 * s, 0.02 * s), ink), ...shine(0.016, 0.045, 0.013, 1)]; break;
+      }
+      const modes = {
+        base: [...base, ...pupil],
+        happy: [new Decal(arc(0.055 * s, 0.017 * s, 1, -0.025 * s), ink)],
+        sleep: [new Decal(arc(0.055 * s, 0.017 * s, -1, 0.015 * s), ink)],
+        heart: [new Decal(flatHeart(heartShape(0.085 * s)), fm.flatPink)],
+        x: [new Decal(cross(0.05 * s, 0.016 * s), ink)],
+      };
+      for (const k in modes) for (const d of modes[k]) this.parts.add(d);
+      this.eyes.push({ flat: true, side, pupil, hasPupil: pupil.length > 0, modes, none: st.eyes === 'none' });
+    }
+  }
+
   buildEyes(st) {
     const fm = this.fm, s = st.eyeSize;
     this.eyes = [];
+    if (st.eyeStyle === 'flat') { this.buildFlatEyes(st); return; }
     for (const side of [1, -1]) {
       const g = new THREE.Group(); this.parts.add(g);
       const base = new THREE.Group();
@@ -261,7 +381,7 @@ export class Character {
           break;
         }
         case 'lines': {
-          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 6, 12), fm.black, false);
+          const m = mesh(new THREE.CapsuleGeometry(0.022 * s, 0.085 * s, 12, 28), fm.black, false);
           m.scale.z = 0.6; base.add(m);
           break;
         }
@@ -272,17 +392,15 @@ export class Character {
           break;
         }
       }
-      const happy = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.black, false);
+      // every raised eye is the same glossy ink, so a wink or closed eye matches the open one
+      const happy = mesh(cordArc(0.055 * s, 0.017 * s), fm.black, false);
       happy.position.y = -0.025 * s;
-      const sleep = mesh(new THREE.TorusGeometry(0.055 * s, 0.017 * s, 10, 24, Math.PI), fm.black, false);
+      const sleep = mesh(cordArc(0.055 * s, 0.017 * s), fm.black, false);
       sleep.rotation.z = Math.PI; sleep.position.y = 0.015 * s;
       const heart = mesh(heartGeo(0.075 * s), fm.pink, false);
       heart.position.z = 0.01;
-      const x = new THREE.Group();
-      for (const a of [Math.PI / 4, -Math.PI / 4]) {
-        const c = mesh(new THREE.CapsuleGeometry(0.016 * s, 0.1 * s, 6, 10), fm.black, false);
-        c.rotation.z = a; c.scale.z = 0.6; x.add(c);
-      }
+      const x = mesh(cordCross(0.05 * s, 0.016 * s), fm.black, false);
+      x.scale.z = 0.7;
       g.add(base, happy, sleep, heart, x);
       this.eyes.push({ g, side, base, pupil, modes: { base, happy, sleep, heart, x }, none: st.eyes === 'none' });
     }
@@ -291,9 +409,14 @@ export class Character {
   buildBrows(st) {
     this.brows = [];
     for (const side of [1, -1]) {
+      if (st.browStyle === 'flat') {
+        const decal = new Decal(pill(0.116 * st.eyeSize, 0.036 * st.eyeSize, 0.018 * st.eyeSize), this.fm.flatInk);
+        this.parts.add(decal); this.brows.push({ decal, side });
+        continue;
+      }
       const g = new THREE.Group();
       const inner = new THREE.Group();
-      const m = mesh(new THREE.CapsuleGeometry(0.018 * st.eyeSize, 0.08 * st.eyeSize, 6, 12), this.fm.black, false);
+      const m = mesh(new THREE.CapsuleGeometry(0.018 * st.eyeSize, 0.08 * st.eyeSize, 12, 28), this.fm.cord, false);
       m.rotation.z = Math.PI / 2; m.scale.z = 0.6;
       inner.add(m); g.add(inner); this.parts.add(g);
       this.brows.push({ g, inner, side });
@@ -301,10 +424,12 @@ export class Character {
   }
 
   buildMouth(st) {
-    this.mouthMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.fm.mouth);
+    this.mouthFlat = st.mouthStyle !== 'volume';
+    this.mouthMesh = this.mouthFlat ? mesh(flatMouthGeometry(), this.fm.mouth) : mesh(cordMouthGeometry(), this.fm.cord);
+    this.mouthMesh.renderOrder = 2;
     this.mouthMesh.visible = st.mouth;
     this.parts.add(this.mouthMesh);
-    this.tongue = mesh(new THREE.SphereGeometry(0.05, 20, 12), this.fm.tongue, false);
+    this.tongue = this.mouthFlat ? new Decal(oval(0.05, 0.05), this.fm.flatTongue, 1) : mesh(new THREE.SphereGeometry(0.05, 32, 20), this.fm.tongue, false);
     this.tongue.visible = false;
     this.parts.add(this.tongue);
     this.tear = mesh(new THREE.SphereGeometry(0.028, 16, 12), this.fm.tear, false);
@@ -347,54 +472,84 @@ export class Character {
   buildArms(st) {
     this.arms = [];
     if (st.arms === 'none') return;
-    const cfg = st.arms === 'noodle' ? { r: 0.04, l1: 0.3, l2: 0.27, hand: 0.068 } : { r: 0.095, l1: 0.15, l2: 0.13, hand: 0.115 };
-    const r = cfg.r * st.limbThick, l1 = cfg.l1 * st.armLength, l2 = cfg.l2 * st.armLength, hr = cfg.hand * st.limbThick;
+    const shape = armShape(st.arms, st.limbThick, st.armLength);
+    const { r0, r1, len, radius } = shape;
     const box = this.box;
     const y = box.min.y + (box.max.y - box.min.y) * st.armY;
-    this.armRest = st.arms === "noodle" ? 0.3 : 0.5;
+    // away from the body: first out of the surface, then `gap` further, so the arm floats
+    const gap = st.armGap || 0, out = smooth(gap / 0.1);
     for (const side of [1, -1]) {
-      const hit = this.surf.side(y, side);
-      const px = hit ? hit.p.x : side * 0.4;
       const shoulder = new THREE.Group();
-      shoulder.position.set(px - side * r * 0.15, y, hit ? hit.p.z * 0.5 : 0);
-      const up = this.limbMesh(new THREE.CapsuleGeometry(r, l1, 8, 16)); up.position.y = -l1 / 2;
-      const elbow = new THREE.Group(); elbow.position.y = -l1;
-      const fore = this.limbMesh(new THREE.CapsuleGeometry(r * 0.95, l2, 8, 16)); fore.position.y = -l2 / 2;
-      const hand = this.limbMesh(new THREE.SphereGeometry(hr, 24, 16)); hand.position.y = -l2 - hr * 0.25; hand.scale.set(1, 0.95, 0.85);
-      elbow.add(fore, hand);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.12, 20, 14));
-      shoulder.add(up, elbow, joint);
+      // attached: the arm pivots at the end of the stump the body grows for it, and the stump
+      // makes the top of the arm
+      const root = this.anchors.arms.find((a) => a.side === side);
+      let armShape = shape;
+      if (root) {
+        shoulder.position.copy(root.pos);
+        const l = Math.max(len - root.out, len * 0.45);
+        armShape = { ...shape, len: l };
+      } else {
+        const hit = this.surf.side(y, side);
+        const x = (hit ? hit.p.x : side * 0.4) + side * (r0 * (1.3 * out - 0.3) + gap);
+        shoulder.position.set(x, y, hit ? hit.p.z * 0.5 : 0);
+      }
+      const x = shoulder.position.x;
+      const { geo, bend } = createArm(armShape);
+      this.addLimb(shoulder, geo, 'arm', st.arms === 'noodle');
+      // at rest the arm lies along the side: the smallest angle where the hand only touches the body
+      let rest = 0.3;
+      const clear = (a) => [0.5, 0.75, 1].every((u) => {
+        const s = armShape.len * u, r = armShape.radius(u);
+        return this.sdf(x + side * Math.sin(a) * s, shoulder.position.y - Math.cos(a) * s, shoulder.position.z) > r * (0.7 + 0.3 * out) + gap * 0.6;
+      });
+      while (rest < 1.5 && !clear(rest)) rest += 0.04;
       this.parts.add(shoulder);
-      this.arms.push({ shoulder, elbow, side });
+      this.arms.push({ shoulder, bend, side, rest });
     }
+    // the same angle on both sides, so the arms always look even
+    const rest = Math.max(...this.arms.map((a) => a.rest));
+    for (const a of this.arms) a.rest = rest;
   }
 
   buildLegs(st) {
     this.legs = []; this.legH = 0;
+    // half sizes of the underside: a leaning body must not dip an edge into the floor
+    {
+      const b = this.box, y = b.min.y + (b.max.y - b.min.y) * 0.06;
+      const k = Math.min(1, this.surf.halfWidth(y) / ((b.max.x - b.min.x) / 2));
+      this.under = { x: this.surf.halfWidth(y), z: (b.max.z - b.min.z) / 2 * k };
+    }
     if (st.legs === 'none') return;
-    const cfg = st.legs === 'thin' ? { r: 0.052, len: 0.36, foot: [0.1, 0.065, 0.15] } : { r: 0.105, len: 0.24, foot: [0.14, 0.09, 0.19] };
-    const t = st.limbThick;
-    const r = cfg.r * t;
-    const legH = cfg.len * st.legLength;
-    this.legH = legH;
+    const cfg = legShape(st.legs), t = st.limbThick, r = cfg.r * t;
+    // leg length under the body (a furry belly hangs lower and would hide short legs)
+    const stand = cfg.len * st.legLength + (this.kind === 'plush' ? 0.05 : 0);
+    const gap = st.legGap || 0, out = smooth(gap / 0.1);
+    const thin = st.legs === 'thin';
+    const furry = this.legFur.length ? furLength(thin) * 0.7 : 0;   // the fur under the sole stands on the floor
+    this.legH = stand + gap + furry;
     const box = this.box;
     const hw = this.surf.halfWidth(box.min.y + Math.min(0.2, (box.max.y - box.min.y) * 0.12));
-    const hipX = Math.max(r * 1.3, Math.min(hw * 0.5, 0.36));
-    const footH = cfg.foot[1] * t;
+    const hipX = Math.max(cfg.foot[0] * t * 1.08, Math.min(hw * 0.5, 0.36));
     for (const side of [1, -1]) {
-      const hb = this.surf.bottom(side * hipX);
-      const yb = hb ? hb.p.y : box.min.y;
-      const hipY = legH + (yb - box.min.y) + 0.05;
-      const hip = new THREE.Group(); hip.position.set(side * hipX, hipY, 0);
-      const len = Math.max(0.02, hipY - footH);
-      const leg = this.limbMesh(new THREE.CapsuleGeometry(r, len, 8, 16)); leg.position.y = -len / 2;
-      const foot = this.limbMesh(new THREE.SphereGeometry(1, 28, 18));
-      foot.scale.set(cfg.foot[0] * t, cfg.foot[1] * t, cfg.foot[2] * t);
-      foot.position.set(0, -hipY + footH, cfg.foot[2] * t * 0.25);
-      const joint = this.limbMesh(new THREE.SphereGeometry(r * 1.15, 20, 14));
-      hip.add(leg, foot, joint);
+      const root = this.anchors.legs.find((a) => a.side === side);
+      const hip = new THREE.Group();
+      let h;
+      if (root) {
+        // attached: the hip is the end of the stump under the body and rides on it every frame
+        h = Math.max(0.06, stand + root.pos.y - box.min.y);
+        hip.position.set(root.pos.x, h + furry, root.pos.z);
+      } else {
+        const hb = this.surf.bottom(side * hipX);
+        const yb = hb ? hb.p.y : box.min.y;
+        // the whole rounded top stays below the body
+        h = Math.max(0.06, stand + (yb - box.min.y) + 0.05 * (1 - out) - r * 0.6 * out);
+        hip.position.set(side * hipX, h + furry, 0);
+      }
+      const { geo, step, reach, forward, footR } = createLeg(st.legs, t, h, Boolean(root));
+      this.addLimb(hip, geo, 'leg', thin);
       this.legGroup.add(hip);
-      this.legs.push({ hip, side });
+      // up, z: where the foot is (height over the floor, forward), updated every frame and used by the shadow
+      this.legs.push({ hip, side, h, step, reach, forward, footR, up: 0, z: forward, root, rest: hip.position.clone() });
     }
   }
 
@@ -724,18 +879,43 @@ export class Character {
     /* apply skeleton */
     this.root.position.y = this.baseY + c.rootY;
     this.root.rotation.y = c.rootRotY;
-    this.pelvis.position.y = this.legH;
+    const dip = Math.abs(Math.sin(c.pz)) * this.under.x + Math.abs(Math.sin(c.px)) * this.under.z;
+    this.pelvis.position.set(c.swayX, this.legH + Math.max(0, dip - this.legH - c.rootY), 0);
     this.pelvis.rotation.set(c.px, c.py, c.pz);
     const s = Math.max(0.5, c.squash);
     this.squash.scale.set(1 / Math.sqrt(s), s, 1 / Math.sqrt(s));
     for (const arm of this.arms) {
       const a = arm.side === 1;
       const z = a ? c.aZ : c.bZ, x = a ? c.aX : c.bX, e = a ? c.aE : c.bE;
-      arm.shoulder.rotation.set(x, 0, arm.side * (this.armRest + z));
+      // raising goes from the rest angle up to the same height for every body shape
+      const lift = z > 0 ? z * (2.4 - arm.rest) / 2.1 : z;
+      arm.shoulder.rotation.set(x, 0, arm.side * (arm.rest + lift));
       const raise = clamp(z / 1.6, 0, 1);
-      arm.elbow.rotation.set(-e * (1 - raise), 0, arm.side * e * raise);
+      arm.bend(-e * 1.2 * (1 - raise), arm.side * e * 0.7 * raise);
     }
-    for (const leg of this.legs) leg.hip.rotation.x = leg.side === 1 ? c.lA : c.lB;
+    // attached hips ride on the body (sway, lean, squash): find where their stumps end now
+    let bodyM = null;
+    if (this.legs.some((l) => l.root)) {
+      this.pelvis.updateMatrix(); this.squash.updateMatrix(); this.local.updateMatrix();
+      bodyM = _m4.multiplyMatrices(this.pelvis.matrix, this.squash.matrix).multiply(this.local.matrix);
+    }
+    for (const leg of this.legs) {
+      const A = leg.side === 1, a = A ? c.lA : c.lB, free = 1 - c.ground;
+      let dy = 0, dz = 0;
+      if (leg.root) {
+        _p.copy(leg.root.pos).applyMatrix4(bodyM);
+        leg.hip.position.copy(_p);
+        dy = _p.y - leg.rest.y; dz = _p.z - leg.rest.z;
+      }
+      const pitch = (A ? c.pitchA : c.pitchB) + a * free;
+      // c.ground keeps the feet down while the body bobs; in a jump they go up with it
+      const y = (A ? c.liftA : c.liftB) * Math.min(0.11, leg.h * 0.4) - c.rootY * c.ground + leg.h * (1 - Math.cos(a)) * free;
+      const down = leg.reach(pitch);                     // the lowest point of the tilted foot never goes under the floor
+      const fy = Math.max(y, down - c.rootY), fz = -leg.h * Math.sin(a);
+      leg.step(fy - dy, fz - dz, pitch);      // the foot stays put while the hip moves
+      leg.up = Math.max(0, c.rootY + fy - down);
+      leg.z = leg.forward + fz;
+    }
 
     /* face */
     this.updateEyes(st, c, blinkK * c.eyeOpen, t);
@@ -770,6 +950,20 @@ export class Character {
     const L = this.L, s = L.es;
     for (const e of this.eyes) {
       const mode = this.eyeModes[e.side === 1 ? 0 : 1];
+      if (e.flat) {
+        const sc = this.face.scale, sh = e.hasPupil ? 0.012 : 0.028;
+        const x = e.side * L.eyeDX + c.lookX * sh, y = L.eyeY + c.lookY * sh * 0.8;
+        let sx = 1, sy = Math.max(0.15, open);
+        if (mode === 'base') { sx = sc; sy = sc * Math.max(0.06, this.face.open * open); }
+        else if (mode === 'heart') sx = sy = 1 + 0.1 * this.lsin(t, 9);
+        for (const k in e.modes) for (const d of e.modes[k]) {
+          d.visible = !e.none && k === mode;
+          if (!d.visible) continue;
+          const p = e.pupil.includes(d);
+          d.lay(this.faceMap, x, y, sx, sy, 0, this.flatOff, p ? c.lookX * 0.045 * s : 0, p ? c.lookY * 0.04 * s : 0);
+        }
+        continue;
+      }
       const shift = e.pupil ? 0.012 : 0.028;
       const hit = this.surf.frontSafe(e.side * L.eyeDX + c.lookX * shift, L.eyeY + c.lookY * shift * 0.8);
       placeOnSurface(e.g, hit, 0.004 + this.faceOff);
@@ -787,6 +981,12 @@ export class Character {
     const want = st.brows === 'on' ? 1 : st.brows === 'off' ? 0 : (Math.abs(f.brow) > 0.2 || f.browLift > 0.045 ? 1 : 0);
     this.browVis += (want - this.browVis) * (1 - Math.exp(-dt * 10));
     for (const b of this.brows) {
+      if (b.decal) {
+        b.decal.visible = this.browVis > 0.02;
+        const k = Math.max(0.001, this.browVis);
+        if (b.decal.visible) b.decal.lay(this.faceMap, b.side * (L.eyeDX + 0.01), L.eyeY + 0.125 * L.es * f.scale + f.browLift, k, k, b.side * f.brow, this.flatOff + 0.001);
+        continue;
+      }
       const hit = this.surf.frontSafe(b.side * (L.eyeDX + 0.01), L.eyeY + 0.125 * L.es * f.scale + f.browLift);
       placeOnSurface(b.g, hit, 0.006 + this.faceOff);
       b.inner.rotation.z = b.side * f.brow;
@@ -803,41 +1003,20 @@ export class Character {
     const key = [f.c, mo, f.w, f.smirk, f.wavy].map((v) => v.toFixed(3)).join('|');
     if (key === this.mouthKey) return;
     this.mouthKey = key;
-    const N = 28, hw = 0.1 * ms * f.w, th = 0.026 * ms;
-    const pos = new Float32Array((N + 1) * 2 * 3);
-    let bottomMid = null;
-    for (let i = 0; i <= N; i++) {
-      const u = -1 + (2 * i) / N;
-      const x = u * hw + f.smirk * 0.025 * ms;
-      const y = L.mouthY + f.c * 0.055 * ms * (u * u - 0.35) + f.smirk * 0.045 * ms * u + f.wavy * 0.016 * ms * Math.sin(u * Math.PI * 3);
-      const env = Math.sqrt(Math.max(0, 1 - u * u));
-      const ht = th * 0.5 * Math.max(env, 0.25);
-      const open = mo * 0.15 * ms * Math.pow(env, 0.9);
-      const yt = y + ht, yb = y - ht - open;
-      const zt = this.surf.frontSafe(x, yt).p.z + 0.007 + this.faceOff;
-      const zb = this.surf.frontSafe(x, yb).p.z + 0.007 + this.faceOff;
-      pos.set([x, yt, zt, x, yb, zb], i * 6);
-      if (i === N / 2) bottomMid = [x, yb, y - ht];
-    }
-    const idx = [];
-    for (let i = 0; i < N; i++) {
-      const a = 2 * i, b = a + 1, cc = a + 2, d = a + 3;
-      idx.push(a, b, cc, cc, b, d);
-    }
-    const g = this.mouthMesh.geometry;
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
+    const m = { y: L.mouthY, size: ms, c: f.c, mo, w: f.w, smirk: f.smirk, wavy: f.wavy };
+    if (this.mouthFlat) layFlatMouth(this.mouthMesh.geometry, this.faceMap, m, this.flatOff + 0.001);
+    else layCordMouth(this.mouthMesh.geometry, this.faceMap, m, this.faceOff);
 
-    const showTongue = f.tongue > 0.5 && mo > 0.2;
-    this.tongue.visible = showTongue;
-    if (showTongue) {
-      const [x, yb, ytop] = bottomMid;
-      const ty = yb + (ytop - yb) * 0.32;
-      placeOnSurface(this.tongue, this.surf.frontSafe(x + 0.01, ty), 0.012 + this.faceOff);
-      const ts = ms * (0.55 + mo * 0.5);
-      this.tongue.scale.set(ts * 1.1, ts * 0.75, ts * 0.35);
+    const { x, bottom, top } = mouthInside(m, !this.mouthFlat), gap = top - bottom;
+    this.tongue.visible = f.tongue > 0.5 && gap > 0.03 * ms;
+    if (this.tongue.visible) {
+      // it rests on the lower lip and stays inside the mouth
+      const rx = Math.min(0.044 * ms, gap * 0.6), ry = Math.min(0.026 * ms, gap * 0.3);
+      if (this.mouthFlat) this.tongue.lay(this.faceMap, x, bottom + ry, rx / 0.05, ry / 0.05, 0, this.flatOff + 0.001);
+      else {
+        placeOnSurface(this.tongue, this.surf.frontSafe(x, bottom + ry), 0.004 + this.faceOff);
+        this.tongue.scale.set(rx / 0.05, ry / 0.05, 0.25 * ms);
+      }
     }
   }
 

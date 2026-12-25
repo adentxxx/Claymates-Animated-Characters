@@ -88,7 +88,7 @@ function randomState() {
   return {
     ...DEFAULTS,
     shape: pick(Object.keys(SHAPES)), width: rnd(0.85, 1.2), height: rnd(0.85, 1.2), depth: rnd(0.8, 1.15),
-    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5), wobble: rnd(0.1, 0.7), seed: (Math.random() * 1000) | 0,
+    taper: Math.random() < 0.6 ? 0 : rnd(-0.4, 0.5),
     color: pick(PALETTE), color2: pick(PALETTE), material: pick(Q.materials), // no plush here: its fur is drawn as many extra layers
     eyes: pick(['dots', 'dots', 'googly', 'ovals', 'lines', 'pixel']), eyeSize: rnd(0.8, 1.3), eyeSpacing: rnd(0.26, 0.5), faceY: rnd(0.45, 0.66),
     arms: pick(['stubby', 'noodle', 'none']), legs: pick(['stubby', 'thin', 'none', 'stubby']),
@@ -280,3 +280,9 @@ const CODE_GRADIENT = 'linear-gradient(135deg, #5b5cf0 0%, #ff3fbf 55%, #ffc531 
   raining = true;
   wake();
 });
+
+// dev server: a save in the character's code reloads only this page, so the editor's
+// main page (which swaps that code in place) is not reloaded along with it
+if (import.meta.hot) {
+  import.meta.hot.accept(['./character.js', './presets.js', './sdf.js', './animations.js'], () => location.reload());
+}
