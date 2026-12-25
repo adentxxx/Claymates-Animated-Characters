@@ -694,21 +694,21 @@ export class Character {
     }
     if (st.head !== 'halo') this.halo = null;
 
-    /* ---- eyewear ---- */
+    /* ---- eyewear: two rims and a bridge, no temples (they stuck out and broke up in fur) ---- */
     if (st.eyewear !== 'none') {
       const rr = 0.1 * L.es + 0.03;
       const rims = [];
       for (const side of [1, -1]) {
         const hit = S.frontSafe(side * L.eyeDX, L.eyeY);
         const g = new THREE.Group();
-        let inner = rr, outer = rr;
+        let half = rr; // from the rim centre to its edge, where the bridge starts
         if (st.eyewear === 'round') {
           g.add(mesh(new THREE.TorusGeometry(rr, 0.017, 12, 44), G));
         } else if (st.eyewear === 'sun') {
           g.add(mesh(new THREE.TorusGeometry(rr * 1.08, 0.024, 12, 44), G));
           const lens = mesh(new THREE.CylinderGeometry(rr * 1.08, rr * 1.08, 0.02, 44), LENS); lens.rotation.x = Math.PI / 2;
           g.add(lens);
-          inner = outer = rr * 1.08;
+          half = rr * 1.08;
         } else if (st.eyewear === 'geek') {
           const w = rr * 2.5, h = rr * 2.0;
           const shp = roundedRect(w, h, rr * 0.5);
@@ -716,27 +716,19 @@ export class Character {
           const geo = new THREE.ExtrudeGeometry(shp, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 3, curveSegments: 10 });
           geo.center();
           g.add(mesh(geo, G));
-          inner = outer = w / 2;
+          half = w / 2;
         }
         placeOnSurface(g, hit, 0.075 + 0.02 * L.es + this.faceOff);
         // keep glasses level
         const fwd = hit.n.clone(); fwd.y *= 0.4; fwd.normalize();
         g.quaternion.setFromUnitVectors(Z, fwd);
         this.parts.add(g);
-        rims.push({ g, side, inner, outer });
+        rims.push({ g, half });
       }
       const edge = (r, sx) => r.g.position.clone().add(new V3(sx, 0, 0).applyQuaternion(r.g.quaternion));
-      const pA = edge(rims[0], -rims[0].inner), pB = edge(rims[1], rims[1].inner);
+      const pA = edge(rims[0], -rims[0].half), pB = edge(rims[1], rims[1].half);
       const mid = pA.clone().add(pB).multiplyScalar(0.5); mid.z += 0.03; mid.y += 0.02;
       this.parts.add(mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(pA, mid, pB), 12, 0.016, 8), G));
-      for (const r of rims) {
-        const o = edge(r, r.side * r.outer);
-        const sh = S.side(L.eyeY, r.side);
-        if (!sh) continue;
-        const end = sh.p.clone(); end.x += r.side * 0.012;
-        const m1 = o.clone().lerp(end, 0.5); m1.x += r.side * 0.04;
-        this.parts.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([o, m1, end]), 16, 0.014, 8), G));
-      }
     }
 
     /* ---- neck ---- */

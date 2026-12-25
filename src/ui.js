@@ -84,7 +84,7 @@ const OPT_ICONS = {
   bunny:   '<rect x="11" y="5" width="7" height="27" rx="3.5" transform="rotate(-10 14.5 18.5)"/><rect x="22" y="5" width="7" height="27" rx="3.5" transform="rotate(10 25.5 18.5)"/>',
   cat:     '<path d="M7 31l3.5-20L20 27Z"/><path d="M33 31l-3.5-20L20 27Z"/>',
   // eyewear
-  round:   `<circle cx="12.5" cy="20" r="6.5" ${L}/><circle cx="27.5" cy="20" r="6.5" ${L}/><path ${L} d="M19 19q1-1.5 2 0M6 19l-2.5-2M34 19l2.5-2"/>`,
+  round:   `<circle cx="12.5" cy="20" r="6.5" ${L}/><circle cx="27.5" cy="20" r="6.5" ${L}/><path ${L} d="M19 19q1-1.5 2 0"/>`,
   geek:    `<rect x="5" y="14" width="13" height="11" rx="3" ${L}/><rect x="22" y="14" width="13" height="11" rx="3" ${L}/><path ${L} d="M18 18.5h4"/>`,
   sun:     '<circle cx="12.5" cy="20" r="7"/><circle cx="27.5" cy="20" r="7"/>' + `<path ${L} d="M19 18.5q1-1.5 2 0"/>`,
   // neck
