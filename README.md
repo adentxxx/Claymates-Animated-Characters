@@ -14,9 +14,9 @@ A browser-based maker for cute, chunky 3D characters. Pick a shape, material, fa
 - **Arms and legs** are single smooth shapes that lie along the body; both can be moved away from it so they float, and each can have its own material (smooth arms on a plush body, for example).
 - **Face**: 5 eye styles, brows, mouth, blush, eye shine; the eyes follow the cursor and blink. Eyes, brows and the mouth can each be raised (3D) or drawn flat on the body.
 - **11 emotions** with smooth transitions, from happy and silly to sleepy and dizzy.
-- **15 animations**: idle, bounce, wave, dance, walk, spin, nod, nope, look around, talk, cheer, jelly, shy, float, sleep.
+- **16 animations**: idle, bounce, wave, dance, walk, spin, nod, nope, look around, talk, cheer, six seven, jelly, shy, float, sleep.
 - **Accessories**: beret, cap, party hat, crown, halo, bow, sprout, antenna, bunny and cat ears; three kinds of glasses; tie, bow tie, scarf. Ears, antennas and sprouts sway with inertia.
-- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 as WebM (transparent) or MP4, a shareable link (the whole character lives in the URL) and **Export code**: a ready-to-paste HTML `<iframe>` or React component that puts the animated character on any website (fluid: it fills the width of its container), plus the raw settings as JSON.
+- **Export**: square PNG 2048×2048 with a transparent background, seamless looping video 1440×1440 at 60 fps as WebM (transparent) or MP4, a shareable link (the whole character lives in the URL) and **Export code**: a ready-to-paste HTML `<iframe>` or React component that puts the animated character on any website (fluid: it fills the width of its container), plus the raw settings as JSON.
 - 9 ready-made characters and a "Random" button.
 
 ## Run locally

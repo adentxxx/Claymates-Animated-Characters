@@ -83,7 +83,11 @@ function addCandy(mat, color) {
           // deeper colour where the body is "thick" (facing the camera), lighter at the rim
           diffuseColor.rgb = mix(uDeep, uBase, smoothstep(0.05, 0.75, fr));
           totalEmissiveRadiance += uBase * 0.12 * pow(facing, 2.0) + uEdge * pow(fr, 2.0) * 1.05;
-        }`);
+        }`)
+      // At the very silhouette the clear coat turns into a pure mirror: it hid the light rim and
+      // showed the dark side of the studio instead, a thin black outline. Keep it see-through there.
+      .replace('float dotNVcc = saturate( dot( geometryClearcoatNormal, geometryViewDir ) );',
+        'float dotNVcc = max( 0.4, dot( geometryClearcoatNormal, geometryViewDir ) );');
   };
   mat.customProgramCacheKey = () => 'candy';
   return mat;

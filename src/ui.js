@@ -54,6 +54,7 @@ const ANIM_ICONS = {
   look:   `<circle cx="13" cy="20" r="7.5" fill="#fff" stroke-width="2.4"/><circle cx="27" cy="20" r="7.5" fill="#fff" stroke-width="2.4"/><circle cx="16.5" cy="19" r="3.4" stroke="none"/><circle cx="30.5" cy="19" r="3.4" stroke="none"/>`,
   talk:   `<path d="M9 9h22a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H19l-6.5 5v-5H9a4 4 0 0 1-4-4V13a4 4 0 0 1 4-4Z"/><circle cx="14" cy="18" r="1.8" fill="#fff" stroke="none"/><circle cx="20" cy="18" r="1.8" fill="#fff" stroke="none"/><circle cx="26" cy="18" r="1.8" fill="#fff" stroke="none"/>`,
   cheer:  BLOB(14, 15, 12, 18) + `<path ${L} d="M15.5 19L9 9.5M24.5 19L31 9.5"/><circle cx="8.5" cy="8.5" r="2.4"/><circle cx="31.5" cy="8.5" r="2.4"/>`,
+  sixseven: BLOB(14, 13, 12, 18) + `<path ${L} d="M15.5 23.5L8 18.5M24.5 23.5l7.5 2M7 11V5.5M4.5 8L7 5.5 9.5 8M33 31.5V37M30.5 34.5L33 37l2.5-2.5"/><circle cx="7" cy="17.5" r="2.6"/><circle cx="33" cy="25.5" r="2.6"/>`,
   jelly:  `<path d="M9 31c0-9 3-17 11-17s11 8 11 17c-2.5 1.5-4.5-1-7.3.5-2.7 1.5-5.4-1.4-7.6 0-2.4 1.5-4.6-1.2-7.1-.5Z"/><path ${L} d="M13 8.5q3.5-3 7 0t7 0"/>`,
   shy:    `<circle cx="20" cy="20" r="12"/><path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="M13.5 18q2.2 2.4 4.4 0M22.1 18q2.2 2.4 4.4 0M17.5 25q2.5 1.5 5 0"/><ellipse cx="12.5" cy="23" rx="2.4" ry="1.4" fill="#fff" opacity=".55" stroke="none"/><ellipse cx="27.5" cy="23" rx="2.4" ry="1.4" fill="#fff" opacity=".55" stroke="none"/>`,
   float:  `<ellipse cx="20" cy="15" rx="8.5" ry="10"/><path d="M18 24.5h4L20 27Z"/><path ${L} d="M20 27q-3 3 0 5.5t0 5"/>`,
@@ -84,7 +85,7 @@ const OPT_ICONS = {
   bunny:   '<rect x="11" y="5" width="7" height="27" rx="3.5" transform="rotate(-10 14.5 18.5)"/><rect x="22" y="5" width="7" height="27" rx="3.5" transform="rotate(10 25.5 18.5)"/>',
   cat:     '<path d="M7 31l3.5-20L20 27Z"/><path d="M33 31l-3.5-20L20 27Z"/>',
   // eyewear
-  round:   `<circle cx="12.5" cy="20" r="6.5" ${L}/><circle cx="27.5" cy="20" r="6.5" ${L}/><path ${L} d="M19 19q1-1.5 2 0M6 19l-2.5-2M34 19l2.5-2"/>`,
+  round:   `<circle cx="12.5" cy="20" r="6.5" ${L}/><circle cx="27.5" cy="20" r="6.5" ${L}/><path ${L} d="M19 19q1-1.5 2 0"/>`,
   geek:    `<rect x="5" y="14" width="13" height="11" rx="3" ${L}/><rect x="22" y="14" width="13" height="11" rx="3" ${L}/><path ${L} d="M18 18.5h4"/>`,
   sun:     '<circle cx="12.5" cy="20" r="7"/><circle cx="27.5" cy="20" r="7"/>' + `<path ${L} d="M19 18.5q1-1.5 2 0"/>`,
   // neck
@@ -113,6 +114,24 @@ const FACE_STYLES = [
 
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
+// Tab icons: solid shapes on a 24px grid; the thin outline of the same colour only rounds the corners.
+// Holes (eyes, smile, iris) are cut out, so they show whatever is under the tab.
+const TAB_ICONS = {
+  // triangle, square and circle
+  shape: '<path d="M12 3.4l4 6.6H8z"/><rect x="3.4" y="14" width="7" height="7" rx="1.4"/><circle cx="17.2" cy="17.5" r="3.7"/>',
+  // paint roller
+  material: '<rect x="3.2" y="3" width="14.6" height="6.6" rx="1.8"/><path fill="none" stroke-width="2" d="M18 6.3h.8a1.7 1.7 0 0 1 1.7 1.7v2.2a2 2 0 0 1-2 2h-5.8a2 2 0 0 0-2 2V16"/><rect x="8.6" y="15.4" width="4.2" height="5.8" rx="1.2"/>',
+  // smile
+  emotion: '<path stroke="none" fill-rule="evenodd" d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zM8.6 7.9a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9zM15.4 7.9a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9zM7.9 13.2a.8.8 0 0 0-.8.95 5 5 0 0 0 9.8 0 .8.8 0 0 0-.8-.95z"/>',
+  // eye
+  face: '<path stroke="none" fill-rule="evenodd" d="M12 4.6c6.2 0 9.6 5 10.4 6.5a1.9 1.9 0 0 1 0 1.8c-.8 1.5-4.2 6.5-10.4 6.5S2.4 14.4 1.6 12.9a1.9 1.9 0 0 1 0-1.8C2.4 9.6 5.8 4.6 12 4.6zM12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z"/><circle stroke="none" cx="12" cy="12" r="2.6"/>',
+  // body with arms and legs
+  body: '<rect x="7.6" y="3" width="8.8" height="12.4" rx="4.4"/><path fill="none" stroke-width="2.4" d="M7.6 9.5l-3.8 3.7M16.4 9.5l3.8 3.7M10 15V20.6M14 15V20.6"/>',
+  // crown
+  acc: '<path d="M3.4 7l4.4 3.8L12 4.6l4.2 6.2L20.6 7l-1.5 8.8H4.9z"/><rect x="4.9" y="18.2" width="14.2" height="2.4" rx=".8"/>',
+};
+const tabIcon = (id) => (TAB_ICONS[id] ? `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[id]}</svg>` : '');
+
 const TABS = [
   { id: 'shape', label: 'Shape', controls: [
     { key: 'shape', type: 'shapes' },
@@ -120,9 +139,6 @@ const TABS = [
     { key: 'height', type: 'slider', label: 'Height', min: 0.6, max: 1.6, step: 0.01, mesh: true },
     { key: 'depth', type: 'slider', label: 'Depth', min: 0.45, max: 1.5, step: 0.01, mesh: true },
     { key: 'taper', type: 'slider', label: 'Taper', min: -0.8, max: 0.9, step: 0.01, mesh: true },
-  ] },
-  { id: 'emotion', label: 'Emotion', controls: [
-    { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
   ] },
   { id: 'material', label: 'Material', controls: [
     { key: 'material', type: 'iconGrid', options: Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' })) },
@@ -133,6 +149,9 @@ const TABS = [
     { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body color' },
     { key: 'limbColor', type: 'color', label: 'Arm and leg color', palette: PALETTE, showIf: (s) => !s.limbSame },
     { key: 'shadow', type: 'toggle', label: 'Shadow' },
+  ] },
+  { id: 'emotion', label: 'Emotion', controls: [
+    { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
   ] },
   { id: 'face', label: 'Face', controls: [
     { key: 'eyes', type: 'iconGrid', label: 'Eyes', options: [
@@ -215,23 +234,28 @@ export function createUI({ state, onChange, onPreset, onRandom, onTab }) {
       for (const c of tab.controls) pane.appendChild(control(c));
     }
   }
-  // tabs scroll sideways when they do not fit; edges fade like the presets row
+  // tabs scroll sideways when they do not fit; the row dissolves towards the edge that hides more tabs
+  const TAB_FADE = 72;
   const tabsRow = h('div');
   tabsEl.appendChild(tabsRow);
   const updateTabsFade = () => {
     const rest = tabsEl.scrollWidth - tabsEl.clientWidth - tabsEl.scrollLeft;
-    tabsEl.style.setProperty('--fl', tabsEl.scrollLeft > 2 ? '28px' : '0px');
-    tabsEl.style.setProperty('--fr', rest > 2 ? '28px' : '0px');
+    tabsEl.style.setProperty('--fl', Math.max(0, Math.min(TAB_FADE, tabsEl.scrollLeft)) + 'px');
+    tabsEl.style.setProperty('--fr', Math.max(0, Math.min(TAB_FADE, rest)) + 'px');
   };
   tabsEl.addEventListener('scroll', updateTabsFade, { passive: true });
   new ResizeObserver(updateTabsFade).observe(tabsEl);
   const revealTab = (id) => {
     const el = radio && radio.chipEl(id);
     if (!el) return;
-    const l = el.offsetLeft - 24, r = el.offsetLeft + el.offsetWidth + 24;
+    const l = el.offsetLeft - TAB_FADE, r = el.offsetLeft + el.offsetWidth + TAB_FADE;
     if (l < tabsEl.scrollLeft) tabsEl.scrollTo({ left: Math.max(0, l), behavior: 'smooth' });
     else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollTo({ left: r - tabsEl.clientWidth, behavior: 'smooth' });
   };
+
+  // the panel has no background: settings dissolve under the tabs instead of being cut off
+  const updateCtrlFade = () => ctrlEl.style.setProperty('--ft', Math.min(28, Math.max(0, ctrlEl.scrollTop)) + 'px');
+  ctrlEl.addEventListener('scroll', updateCtrlFade, { passive: true });
 
   function select(id, snap = false) {
     const prev = curTab;
@@ -257,8 +281,9 @@ export function createUI({ state, onChange, onPreset, onRandom, onTab }) {
     document.body.dataset.stage = stage.id;
     tabsEl.hidden = stage.tabs.length < 2;
     const tab = stage.tabs.some((t) => t.id === lastTab[stage.id]) ? lastTab[stage.id] : stage.tabs[0].id;
-    radio = stage.tabs.length < 2 ? null : createJellyRadio(tabsRow, stage.tabs.map((t) => ({ value: t.id, label: t.label })), {
+    radio = stage.tabs.length < 2 ? null : createJellyRadio(tabsRow, stage.tabs.map((t) => ({ value: t.id, label: t.label, icon: tabIcon(t.id) })), {
       value: tab, ariaLabel: 'Settings sections', onChange: (v) => select(v),
+      swell: 0.06, barge: 2, shrink: 0,
     });
     tabsEl.scrollLeft = 0;
     select(tab, true);

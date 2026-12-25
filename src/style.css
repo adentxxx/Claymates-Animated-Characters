@@ -2,14 +2,13 @@
   --ink: #17171f;
   --muted: #6d6f80;
   --line: #e7e8ef;
-  --panel: #ffffff;
   --soft: #f3f4f8;
   --accent: #5b5cf0;
   --accent-ink: #ffffff;
   --radius: 16px;
   --panel-w: 360px;
-  --inset: 16px;                                   /* same gap on every side of the floating panel */
-  --float-edge: 1px solid rgba(20,20,40,.07);      /* shared by the panel and the bottom tab bar */
+  --inset: 16px;                                   /* gap between the UI and the window edges */
+  --float-edge: 1px solid rgba(20,20,40,.07);      /* the bottom tab bar */
   --float-shadow: 0 10px 32px rgba(20,20,40,.12);
   --panel-space: 0px;                               /* width the panel takes from the right of the stage */
   color-scheme: light;
@@ -194,16 +193,18 @@ body.intro .about { opacity: 0; pointer-events: none; }
 body.embed .about { display: none !important; }
 @media (max-width: 860px) { .about { bottom: calc(24px + 12px); left: 12px; } }
 
-/* ---------- panel ---------- */
+/* ---------- panel ----------
+   No background of its own: tabs and settings lie right on the stage. */
 #panel {
+  --track: #cdd0dc; --hover: rgba(255,255,255,.55);
   -webkit-user-select: none; user-select: none;
-  width: 0; flex: none; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column;
+  width: 0; flex: none; display: flex; flex-direction: column;
   overflow: hidden; transition: width .25s ease;
 }
 body.panel-open #panel { width: var(--panel-w); }
 .tabs {
   --fl: 0px; --fr: 0px;
-  position: relative; padding: 8px 4px 4px; border-bottom: 1px solid var(--line); min-width: var(--panel-w);
+  position: relative; flex: none; padding: 8px 8px 4px; min-width: var(--panel-w);
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
           mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
@@ -212,8 +213,8 @@ body.panel-open #panel { width: var(--panel-w); }
 
 /* jelly radio (panel tabs) — port of React Bits JellyRadio, in Claymates colours */
 .jelly-radio {
-  --jr-chip: var(--soft); --jr-active: var(--ink); --jr-text: var(--muted); --jr-active-text: #fff;
-  --jr-gap: 6px; --jr-radius: 12px; --jr-h: 34px; --jr-font: 13px; --jr-px: 14px;
+  --jr-chip: transparent; --jr-active: #fff; --jr-text: #8b8d9d; --jr-active-text: var(--ink);
+  --jr-gap: 6px; --jr-radius: 18px; --jr-h: 64px; --jr-font: 12px; --jr-px: 10px; --jr-min: 88px;
   --jr-pad-x: 16px; --jr-pad-y: 6px; --jr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   display: inline-flex; align-items: center; gap: var(--jr-gap); padding: var(--jr-pad-y) var(--jr-pad-x);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -225,23 +226,23 @@ body.panel-open #panel { width: var(--panel-w); }
 .jelly-radio__chip[data-on='true'] { cursor: default; }
 .jelly-radio__chip:focus-visible .jelly-radio__skin { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
 .jelly-radio__skin {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .4em;
-  height: var(--jr-h); padding: 0 var(--jr-px); border-radius: var(--jr-radius); overflow: hidden;
+  position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  height: var(--jr-h); min-width: var(--jr-min); padding: 0 var(--jr-px); border-radius: var(--jr-radius); overflow: hidden;
   background: var(--jr-chip); color: var(--jr-text); font-size: var(--jr-font); font-weight: 700; line-height: 1; white-space: nowrap;
   transition: transform 160ms var(--jr-ease-out), background-color 200ms ease, color 200ms ease;
 }
-.jelly-radio__skin::before { content: ''; position: absolute; inset: 0; background: var(--ink); opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
+.jelly-radio__skin::before { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 160ms ease; }
 @media (hover: hover) and (pointer: fine) {
-  .jelly-radio__chip[data-on='false']:hover .jelly-radio__skin::before { opacity: .06; }
+  .jelly-radio__chip[data-on='false']:hover .jelly-radio__skin::before { opacity: .5; }
   .jelly-radio__chip[data-on='false']:hover .jelly-radio__skin { color: var(--ink); }
 }
 .jelly-radio__chip:active .jelly-radio__skin { transform: scale(.97); }
 .jelly-radio__chip[data-on='true'] .jelly-radio__skin { background: var(--jr-active); color: var(--jr-active-text); }
+.jelly-radio__skin svg { position: relative; display: block; width: 22px; height: 22px; }
 .jelly-radio__label { position: relative; }
 @media (prefers-reduced-motion: reduce) { .jelly-radio__chip:active .jelly-radio__skin { transform: none; } }
-/* the pill that morphs between selected items: panel tabs (filled) and icon grids (outlined) */
 /* ---------- selection pill: two styles ----------
-   primary  (filled):   dark pill, white label — main navigation (panel tabs)
+   primary  (filled):   dark pill, white label
    secondary (outlined): dark ring, label stays dark — options inside a tab
    Both morph between items on the same springs (src/morphpill.js). */
 .morph-pill { position: absolute; left: 0; top: 0; z-index: 0; border-radius: 10px; background: var(--ink); pointer-events: none; will-change: transform, width, height; }
@@ -251,26 +252,37 @@ body.panel-open #panel { width: var(--panel-w); }
 .pane-in { animation: pane-in .34s cubic-bezier(.2,.8,.2,1); }
 @keyframes pane-in { from { opacity: 0; transform: translateX(var(--dx, 0)); } }
 @media (prefers-reduced-motion: reduce) { .pane-in { animation: none; } }
-#controls { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 18px 40px; min-width: var(--panel-w); }
+#controls {
+  --ft: 0px;
+  flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 18px 40px; min-width: var(--panel-w); scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--ft), #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 var(--ft), #000 calc(100% - 28px), transparent 100%);
+}
+#controls::-webkit-scrollbar { display: none; }
 
-/* desktop: the stage fills the window and the panel floats over it as a card */
+/* desktop: the stage fills the window and the panel lies over its right side */
 @media (min-width: 861px) {
   #app { position: relative; display: block; }
   #stage { position: absolute; inset: 0; }
   body.panel-open { --panel-space: calc(var(--panel-w) + var(--inset)); }
   #panel {
-    position: absolute; top: var(--inset); right: var(--inset); bottom: var(--inset); width: var(--panel-w); z-index: 6;
-    background: rgba(255,255,255,.92); backdrop-filter: blur(16px); border: var(--float-edge); border-left: var(--float-edge);
-    border-radius: 24px; box-shadow: var(--float-shadow);
+    position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-space); z-index: 6;
     transition: transform .3s cubic-bezier(.2,.8,.2,1), opacity .25s;
   }
-  body.panel-open #panel { width: var(--panel-w); }
-  body:not(.panel-open) #panel { transform: translateX(calc(100% + var(--inset) * 2)); opacity: 0; pointer-events: none; }
+  body.panel-open #panel { width: var(--panel-space); }
+  body:not(.panel-open) #panel { transform: translateX(100%); opacity: 0; pointer-events: none; }
   .tabs, #controls { min-width: 0; }
+  .tabs { padding-top: 19px; } /* the active tab starts level with the character chips; the row dissolves at the window edge */
+  #controls { padding-right: calc(18px + var(--inset)); }
+  .tabs[hidden] + #controls { padding-top: 16px; }
+  /* a zoomed-in character dissolves before it gets under the settings */
+  body.panel-open:not(.embed) #c {
+    -webkit-mask-image: linear-gradient(to left, transparent calc(var(--panel-space) - 40px), #000 calc(var(--panel-space) + 40px));
+            mask-image: linear-gradient(to left, transparent calc(var(--panel-space) - 40px), #000 calc(var(--panel-space) + 40px));
+  }
 }
 
-.ctl { padding: 12px 0; border-bottom: 1px dashed var(--line); }
-.ctl:last-child { border-bottom: 0; }
+.ctl { padding: 12px 0; }
 .ctl[hidden] { display: none; }
 .lbl { font-size: 12.5px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
 .ctl-toggle { display: flex; align-items: center; justify-content: space-between; }
@@ -282,7 +294,7 @@ body.panel-open #panel { width: var(--panel-w); }
   font-size: 11.5px; font-weight: 600; color: var(--muted); transition: background .15s, box-shadow .15s, color .15s;
 }
 .shape-btn svg { width: 34px; height: 34px; fill: #8f90f5; stroke: #8f90f5; transition: transform .2s cubic-bezier(.3,1.5,.5,1); }
-.shape-btn:hover { background: var(--soft); box-shadow: inset 0 0 0 1px #e3e4ec; color: var(--ink); }
+.shape-btn:hover { background: var(--hover); color: var(--ink); }
 .shape-btn:hover svg { transform: scale(1.06); }
 .shape-btn.on { color: var(--ink); }
 .shape-btn.on svg { fill: var(--accent); stroke: var(--accent); }
@@ -294,7 +306,7 @@ body.panel-open #panel { width: var(--panel-w); }
 /* jelly slider: thumb and value drop fuse into one liquid shape */
 .jelly { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .jelly-rail { position: relative; height: 32px; touch-action: none; cursor: pointer; }
-.jelly-track { position: absolute; left: 0; right: 0; top: 13px; height: 6px; border-radius: 999px; background: #e3e4ec; overflow: hidden; }
+.jelly-track { position: absolute; left: 0; right: 0; top: 13px; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .jelly-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); border-radius: 999px; }
 .jelly-goo { position: absolute; left: -40px; right: -40px; top: -80px; height: 140px; filter: url(#jelly-goo); pointer-events: none; }
 .jelly-blob { position: absolute; left: 0; top: 0; background: var(--ink); border-radius: 50%; will-change: transform; }
@@ -312,13 +324,13 @@ body.panel-open #panel { width: var(--panel-w); }
 .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; justify-items: center; } /* colour grid: 6 columns */
 .sw { width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); position: relative; transition: transform .15s; }
 .sw:hover { transform: scale(1.08); }
-.sw.on { box-shadow: 0 0 0 2.5px #fff, 0 0 0 4.5px var(--ink); }
+.sw.on { box-shadow: 0 0 0 2.5px #eceef4, 0 0 0 4.5px var(--ink); }
 .sw.custom { display: grid; place-items: center; background: conic-gradient(#ff4757, #ffc531, #2fd14a, #2e8fff, #8b6cf0, #ff3fbf, #ff4757); cursor: pointer; }
 .sw.custom span { width: 48%; height: 48%; border-radius: 50%; background: #fff; display: grid; place-items: center; font-weight: 800; font-size: 12px; }
 .sw.custom.on span { display: none; }
 .sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 
-.toggle { width: 44px; height: 26px; border-radius: 99px; background: #dcdde6; position: relative; transition: .2s; }
+.toggle { width: 44px; height: 26px; border-radius: 99px; background: var(--track); position: relative; transition: .2s; }
 .toggle i { position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: .2s; }
 .toggle.on { background: var(--ink); }
 .toggle.on i { left: 21px; }
@@ -336,17 +348,21 @@ body.panel-open #panel { width: var(--panel-w); }
 @media (max-width: 860px) {
   #app { flex-direction: column; }
   #stage { flex: 1; min-height: 0; }
-  /* bottom sheet: rounded top corners, overlapping the stage so its background shows in the corners */
+  /* settings under the character: one background for the whole page, no seam between the two */
+  body:not(.embed) #app { background: #e8eaf1; }
+  body:not(.embed) #stage { background: none; }
+  body.panel-open:not(.embed) #c {
+    -webkit-mask-image: linear-gradient(to top, transparent 0, #000 130px);
+            mask-image: linear-gradient(to top, transparent 0, #000 130px);
+  }
   #panel {
     position: relative; z-index: 6; width: 100% !important; height: 0; margin-top: -24px;
-    border: var(--float-edge); border-bottom: 0; border-radius: 24px 24px 0 0;
-    box-shadow: 0 -8px 28px rgba(20,20,40,.08); transition: height .25s;
+    transition: height .25s;
   }
   body.panel-open #panel { height: 44vh; }
   .tabs, #controls { min-width: 0; }
-  .tabs { padding-top: 10px; }
   .presets-wrap { top: 12px; right: 12px; }
-  .stage-dock { bottom: calc(24px + 12px); } /* centred, clear of the sheet's rounded top */
+  .stage-dock { bottom: calc(24px + 12px); } /* centred, clear of the tabs */
 }
 
 /* ---------- intro: UI waits until the character has popped in ---------- */

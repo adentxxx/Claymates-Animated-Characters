@@ -56,6 +56,7 @@ export const ANIMS = {
   look:   { label: 'Look around',     icon: '👀', period: 8 },
   talk:   { label: 'Talk',    icon: '💬', period: 4 },
   cheer:  { label: 'Cheer!',       icon: '🙌', period: 1 / 1.5 },
+  sixseven: { label: 'Six seven', icon: '⚖️', period: 0.96 },
   jelly:  { label: 'Jelly',       icon: '🍮', period: 1.25 },
   shy:    { label: 'Shy', icon: '🙈', period: TAU / 0.8 },
   float:  { label: 'Float',      icon: '🎈', period: TAU / 0.8 },
@@ -183,6 +184,20 @@ export function computePose(name, t, p) {
       p.squash = 1 + 0.08 * (abs(sin(f)) - 0.5);
       p.mouth = 0.45;
       p.fx = 'star';
+      break;
+    }
+    case 'sixseven': {
+      // the «6-7» meme: hands out in front, palms up, weighing one hand against the other
+      const v = sin(w * t), s = v * (1.5 - 0.5 * v * v);   // lingers at the top and the bottom
+      // held out to the sides as well, or a wide body would hide the hands from the front
+      p.aZ = 0.78 + 0.7 * s; p.bZ = 0.78 - 0.7 * s;
+      p.aX = -0.8 - 0.35 * s; p.bX = -0.8 + 0.35 * s;
+      p.aE = p.bE = 0.8;
+      p.pz = 0.06 * s;
+      p.py = -0.05 * s;
+      p.squash = 1 + 0.03 * cos(2 * w * t);
+      p.lookX = 0.3 * s;
+      p.mouth = 0.4 * v * v;                               // one word per hand: six, seven
       break;
     }
     case 'jelly': {
