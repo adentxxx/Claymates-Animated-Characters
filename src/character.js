@@ -77,6 +77,8 @@ function placeOnSurface(obj, hit, off = 0) {
   obj.position.copy(hit.p).addScaledVector(hit.n, off);
   obj.quaternion.setFromUnitVectors(Z, hit.n);
 }
+// the point of a glasses rim where the bridge starts, at the rim's current size
+const rimEdge = (r) => new V3(r.half * r.g.scale.x, 0, 0).applyQuaternion(r.g.quaternion).add(r.g.position);
 function heartShape(s) {
   const sh = new THREE.Shape();
   sh.moveTo(0, -1 * s);
@@ -299,6 +301,7 @@ export class Character {
     if (this.mouthMesh) this.mouthMesh.geometry.dispose();
     this.parts.clear(); this.legGroup.clear();
     this.jiggle = [];
+    this.glasses = null;
     const box = this.box, H = box.max.y - box.min.y;
     const L = this.L = {};
     L.es = st.eyeSize;
@@ -696,21 +699,30 @@ export class Character {
 
     /* ---- eyewear: two rims and a bridge, no temples (they stuck out and broke up in fur) ---- */
     if (st.eyewear !== 'none') {
-      const rr = 0.1 * L.es + 0.03;
+      // googly eyes are big: the rims hug the outline of the white, sit right at its base and grow
+      // with it (updateGlasses). Around the smaller eyes the glasses hover a little in front.
+      const hug = st.eyes === 'googly', es = L.es;
+      const rr = hug ? 0.13 * es + 0.012 : 0.1 * es + 0.03;
+      const off = (hug ? 0.03 : 0.075 + 0.02 * es) + this.faceOff;
       const rims = [];
       for (const side of [1, -1]) {
         const hit = S.frontSafe(side * L.eyeDX, L.eyeY);
         const g = new THREE.Group();
         let half = rr; // from the rim centre to its edge, where the bridge starts
         if (st.eyewear === 'round') {
-          g.add(mesh(new THREE.TorusGeometry(rr, 0.017, 12, 44), G));
+          g.add(mesh(new THREE.TorusGeometry(rr, 0.017, 12, 56), G));
         } else if (st.eyewear === 'sun') {
-          g.add(mesh(new THREE.TorusGeometry(rr * 1.08, 0.024, 12, 44), G));
-          const lens = mesh(new THREE.CylinderGeometry(rr * 1.08, rr * 1.08, 0.02, 44), LENS); lens.rotation.x = Math.PI / 2;
+          half = hug ? rr : rr * 1.08;
+          g.add(mesh(new THREE.TorusGeometry(half, 0.024, 12, 56), G));
+          let lens;
+          if (hug) { // a domed lens, or the eyeball would poke through a flat one
+            lens = mesh(new THREE.SphereGeometry(half, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), LENS);
+            lens.scale.y = 0.78;
+          } else lens = mesh(new THREE.CylinderGeometry(half, half, 0.02, 44), LENS);
+          lens.rotation.x = Math.PI / 2;
           g.add(lens);
-          half = rr * 1.08;
         } else if (st.eyewear === 'geek') {
-          const w = rr * 2.5, h = rr * 2.0;
+          const w = hug ? 0.26 * es + 0.09 : rr * 2.5, h = hug ? 0.273 * es + 0.08 : rr * 2.0;
           const shp = roundedRect(w, h, rr * 0.5);
           shp.holes.push(roundedRect(w - 0.07, h - 0.07, rr * 0.38));
           const geo = new THREE.ExtrudeGeometry(shp, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 3, curveSegments: 10 });
@@ -718,17 +730,28 @@ export class Character {
           g.add(mesh(geo, G));
           half = w / 2;
         }
-        placeOnSurface(g, hit, 0.075 + 0.02 * L.es + this.faceOff);
-        // keep glasses level
-        const fwd = hit.n.clone(); fwd.y *= 0.4; fwd.normalize();
-        g.quaternion.setFromUnitVectors(Z, fwd);
+        if (hug && st.eyewear !== 'geek') for (const m of g.children) m.scale[m.rotation.x ? 'z' : 'y'] *= 1.05; // the white is slightly taller than wide
+        placeOnSurface(g, hit, off);
+        if (!hug) { // keep glasses level
+          const fwd = hit.n.clone(); fwd.y *= 0.4; fwd.normalize();
+          g.quaternion.setFromUnitVectors(Z, fwd);
+        }
         this.parts.add(g);
-        rims.push({ g, half });
+        rims.push({ g, half: -side * half });
       }
-      const edge = (r, sx) => r.g.position.clone().add(new V3(sx, 0, 0).applyQuaternion(r.g.quaternion));
-      const pA = edge(rims[0], -rims[0].half), pB = edge(rims[1], rims[1].half);
-      const mid = pA.clone().add(pB).multiplyScalar(0.5); mid.z += 0.03; mid.y += 0.02;
-      this.parts.add(mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(pA, mid, pB), 12, 0.016, 8), G));
+      const [pA, pB] = rims.map(rimEdge);
+      const gap = pA.x - pB.x;
+      let bridge = null;
+      if (gap > 0.01) {
+        const c = pA.clone().add(pB).multiplyScalar(0.5);
+        const mid = new V3(0, 0.02, 0.03);
+        // the middle of the bridge stays clear of a bulging body
+        mid.z = Math.max(mid.z, 2 * (S.frontSafe(c.x, c.y).p.z + 0.025 + this.faceOff - c.z));
+        bridge = mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(pA.sub(c), mid, pB.sub(c)), 12, 0.016, 8), G);
+        bridge.position.copy(c);
+        this.parts.add(bridge);
+      }
+      if (hug) this.glasses = { rims, bridge, gap };
     }
 
     /* ---- neck ---- */
@@ -746,14 +769,26 @@ export class Character {
       placeOnSurface(g, hit, 0.035);
       this.parts.add(g);
     } else if (st.neck === 'bowtie') {
+      // classic bow tie: two wings that flare out from a small knot
       const g = new THREE.Group();
+      const opts = { depth: 0.016 * k, bevelEnabled: true, bevelThickness: 0.016 * k, bevelSize: 0.012 * k, bevelSegments: 5, curveSegments: 12 };
       for (const sd of [1, -1]) {
-        const c = mesh(new THREE.ConeGeometry(0.075 * k, 0.13 * k, 28), A);
-        c.rotation.z = sd * Math.PI / 2; c.position.x = -sd * 0.065 * k; c.scale.z = 0.5;
-        g.add(c);
+        const w = new THREE.Shape(), p = (x, y) => [sd * x * k, y * k];
+        w.moveTo(...p(0, 0.02));
+        w.bezierCurveTo(...p(0.05, 0.03), ...p(0.09, 0.075), ...p(0.142, 0.084));
+        w.quadraticCurveTo(...p(0.168, 0.086), ...p(0.165, 0.06));
+        w.quadraticCurveTo(...p(0.152, 0), ...p(0.165, -0.06));
+        w.quadraticCurveTo(...p(0.168, -0.086), ...p(0.142, -0.084));
+        w.bezierCurveTo(...p(0.09, -0.075), ...p(0.05, -0.03), ...p(0, -0.02));
+        w.closePath();
+        const wing = mesh(new THREE.ExtrudeGeometry(w, opts), A);
+        wing.rotation.y = sd * 0.12; // the wings follow the body round
+        g.add(wing);
       }
-      g.add(mesh(new THREE.SphereGeometry(0.038 * k, 16, 12), A));
-      placeOnSurface(g, S.frontSafe(0, ny), 0.035);
+      const knot = mesh(new RoundedBoxGeometry(0.058 * k, 0.07 * k, 0.06 * k, 4, 0.02 * k), A);
+      knot.position.z = 0.014 * k;
+      g.add(knot);
+      placeOnSurface(g, S.frontSafe(0, ny), 0.035 + this.faceOff);
       this.parts.add(g);
     } else if (st.neck === 'scarf') {
       const y = ny - 0.02;
@@ -911,6 +946,7 @@ export class Character {
 
     /* face */
     this.updateEyes(st, c, blinkK * c.eyeOpen, t);
+    this.updateGlasses();
     this.updateBrows(st, dt);
     this.updateMouth(st, c);
     const blush = st.blush ? clamp(this.face.blush + c.blush, 0, 1) : 0;
@@ -966,6 +1002,18 @@ export class Character {
       else e.g.scale.set(1, Math.max(0.15, open), 1);
       if (e.pupil) e.pupil.position.set(c.lookX * 0.045 * s, c.lookY * 0.04 * s, 0.058 * s);
     }
+  }
+
+  // rims that hug googly eyes grow and shrink with them (surprise makes the eyes bigger)
+  updateGlasses() {
+    const gl = this.glasses, sc = this.face.scale;
+    if (!gl || Math.abs(gl.rims[0].g.scale.x - sc) < 1e-4) return;
+    for (const r of gl.rims) r.g.scale.setScalar(sc);
+    if (!gl.bridge) return;
+    const [a, b] = gl.rims.map(rimEdge);
+    gl.bridge.visible = a.x - b.x > 0.005;
+    gl.bridge.position.copy(a).add(b).multiplyScalar(0.5);
+    gl.bridge.scale.x = Math.max(0.01, (a.x - b.x) / gl.gap);
   }
 
   updateBrows(st, dt) {
