@@ -22,7 +22,7 @@ const moving = (s) => s.delay > 0 || !settled(s);
 
 /**
  * @param {HTMLElement} root  element that becomes the radio group
- * @param {{value:string,label:string}[]} items
+ * @param {{value:string,label:string,icon?:string}[]} items  icon: svg markup shown above the label
  * @param {object} o  value, onChange(value, index), ariaLabel, and the tuning props of the original
  */
 export function createJellyRadio(root, items, o = {}) {
@@ -37,7 +37,7 @@ export function createJellyRadio(root, items, o = {}) {
     b.type = 'button';
     b.className = 'jelly-radio__chip';
     b.setAttribute('role', 'radio');
-    b.innerHTML = `<span class="jelly-radio__skin"><span class="jelly-radio__label">${it.label}</span></span>`;
+    b.innerHTML = `<span class="jelly-radio__skin">${it.icon || ''}<span class="jelly-radio__label">${it.label}</span></span>`;
     b.addEventListener('click', (e) => commit(i, e.detail === 0));
     b.addEventListener('keydown', (e) => onKey(e, i));
     root.appendChild(b);

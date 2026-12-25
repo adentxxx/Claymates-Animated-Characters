@@ -113,6 +113,23 @@ const FACE_STYLES = [
 
 const OFF_ICON = '<circle cx="20" cy="20" r="11" fill="none" stroke-width="3"/><path d="M12.5 12.5l15 15" fill="none" stroke-width="3" stroke-linecap="round"/>';
 
+// Tab icons: outlines in the same style as the stage bar icons (24px grid, 1.8 stroke).
+const TAB_ICONS = {
+  // triangle, square and circle
+  shape: '<path d="M12 3l4.2 7H7.8z"/><rect x="3.5" y="14" width="7" height="7" rx="1.6"/><circle cx="17" cy="17.5" r="3.6"/>',
+  // paint roller
+  material: '<rect x="3.5" y="3" width="14" height="6.5" rx="2"/><path d="M17.5 6.2h1.3a1.7 1.7 0 0 1 1.7 1.7v2.2a2 2 0 0 1-2 2h-5.8a2 2 0 0 0-2 2v.9"/><rect x="8.7" y="15" width="4" height="6.2" rx="1.4"/>',
+  // smile
+  emotion: '<circle cx="12" cy="12" r="9"/><path d="M8.2 14.2a4.6 4.6 0 0 0 7.6 0M9 9.2v.6M15 9.2v.6"/>',
+  // eye
+  face: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.9"/>',
+  // body with arms and legs
+  body: '<rect x="7.5" y="3" width="9" height="12.5" rx="4.5"/><path d="M7.5 9.5l-4 3.8M16.5 9.5l4 3.8M10 15.4V21M14 15.4V21"/>',
+  // crown
+  acc: '<path d="M3.5 7.5l4.3 4L12 5l4.2 6.5 4.3-4-1.7 11.5H5.2z"/>',
+};
+const tabIcon = (id) => (TAB_ICONS[id] ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[id]}</svg>` : '');
+
 const TABS = [
   { id: 'shape', label: 'Shape', controls: [
     { key: 'shape', type: 'shapes' },
@@ -120,9 +137,6 @@ const TABS = [
     { key: 'height', type: 'slider', label: 'Height', min: 0.6, max: 1.6, step: 0.01, mesh: true },
     { key: 'depth', type: 'slider', label: 'Depth', min: 0.45, max: 1.5, step: 0.01, mesh: true },
     { key: 'taper', type: 'slider', label: 'Taper', min: -0.8, max: 0.9, step: 0.01, mesh: true },
-  ] },
-  { id: 'emotion', label: 'Emotion', controls: [
-    { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
   ] },
   { id: 'material', label: 'Material', controls: [
     { key: 'material', type: 'iconGrid', options: Object.entries(MATERIALS).map(([v, m]) => ({ v, label: m.label, icon: MATERIAL_ICONS[v] || '' })) },
@@ -133,6 +147,9 @@ const TABS = [
     { key: 'limbSame', type: 'toggle', label: 'Arms and legs match the body color' },
     { key: 'limbColor', type: 'color', label: 'Arm and leg color', palette: PALETTE, showIf: (s) => !s.limbSame },
     { key: 'shadow', type: 'toggle', label: 'Shadow' },
+  ] },
+  { id: 'emotion', label: 'Emotion', controls: [
+    { key: 'emotion', type: 'iconGrid', options: Object.entries(EMOTIONS).map(([v, e]) => ({ v, label: e.label, icon: FACE_BASE + (FACES[v] || '') })) },
   ] },
   { id: 'face', label: 'Face', controls: [
     { key: 'eyes', type: 'iconGrid', label: 'Eyes', options: [
@@ -215,23 +232,28 @@ export function createUI({ state, onChange, onPreset, onRandom, onTab }) {
       for (const c of tab.controls) pane.appendChild(control(c));
     }
   }
-  // tabs scroll sideways when they do not fit; edges fade like the presets row
+  // tabs scroll sideways when they do not fit; the row dissolves towards the edge that hides more tabs
+  const TAB_FADE = 72;
   const tabsRow = h('div');
   tabsEl.appendChild(tabsRow);
   const updateTabsFade = () => {
     const rest = tabsEl.scrollWidth - tabsEl.clientWidth - tabsEl.scrollLeft;
-    tabsEl.style.setProperty('--fl', tabsEl.scrollLeft > 2 ? '28px' : '0px');
-    tabsEl.style.setProperty('--fr', rest > 2 ? '28px' : '0px');
+    tabsEl.style.setProperty('--fl', Math.max(0, Math.min(TAB_FADE, tabsEl.scrollLeft)) + 'px');
+    tabsEl.style.setProperty('--fr', Math.max(0, Math.min(TAB_FADE, rest)) + 'px');
   };
   tabsEl.addEventListener('scroll', updateTabsFade, { passive: true });
   new ResizeObserver(updateTabsFade).observe(tabsEl);
   const revealTab = (id) => {
     const el = radio && radio.chipEl(id);
     if (!el) return;
-    const l = el.offsetLeft - 24, r = el.offsetLeft + el.offsetWidth + 24;
+    const l = el.offsetLeft - TAB_FADE, r = el.offsetLeft + el.offsetWidth + TAB_FADE;
     if (l < tabsEl.scrollLeft) tabsEl.scrollTo({ left: Math.max(0, l), behavior: 'smooth' });
     else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollTo({ left: r - tabsEl.clientWidth, behavior: 'smooth' });
   };
+
+  // the panel has no background: settings dissolve under the tabs instead of being cut off
+  const updateCtrlFade = () => ctrlEl.style.setProperty('--ft', Math.min(28, Math.max(0, ctrlEl.scrollTop)) + 'px');
+  ctrlEl.addEventListener('scroll', updateCtrlFade, { passive: true });
 
   function select(id, snap = false) {
     const prev = curTab;
@@ -257,8 +279,9 @@ export function createUI({ state, onChange, onPreset, onRandom, onTab }) {
     document.body.dataset.stage = stage.id;
     tabsEl.hidden = stage.tabs.length < 2;
     const tab = stage.tabs.some((t) => t.id === lastTab[stage.id]) ? lastTab[stage.id] : stage.tabs[0].id;
-    radio = stage.tabs.length < 2 ? null : createJellyRadio(tabsRow, stage.tabs.map((t) => ({ value: t.id, label: t.label })), {
+    radio = stage.tabs.length < 2 ? null : createJellyRadio(tabsRow, stage.tabs.map((t) => ({ value: t.id, label: t.label, icon: tabIcon(t.id) })), {
       value: tab, ariaLabel: 'Settings sections', onChange: (v) => select(v),
+      swell: 0.06, barge: 2, shrink: 0,
     });
     tabsEl.scrollLeft = 0;
     select(tab, true);

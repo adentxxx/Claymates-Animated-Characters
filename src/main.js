@@ -560,14 +560,14 @@ window.addEventListener('pointermove', (e) => {
 document.addEventListener('pointerleave', () => { pointer.active = false; });
 
 /* ---------------- loop ---------------- */
-// The floating panel covers the right part of the stage, so the view is shifted to keep the
+// The settings panel covers the right part of the stage, so the view is shifted to keep the
 // character centred in the visible part. Exports drop the shift and come out centred.
 const panelEl = document.getElementById('panel');
 let viewShift = 0;
 function panelSpace() {
   if (EMBED) return 0;
   if (innerWidth <= 860 || !document.body.classList.contains('panel-open')) return 0;
-  return panelEl.offsetWidth + 16;
+  return panelEl.offsetWidth;
 }
 function applyViewShift() {
   const w = stage.clientWidth, h = stage.clientHeight;
