@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeSDF, Surface, tightBox } from './sdf.js';
+import { scarfGeometries } from './scarf.js';
 import { buildBodyGeometry, computeBounds, buildSocket, addSockets } from './mesher.js';
 import { createBodyMaterial, createFurShells, createFaceMaterials, normalizeMaterial } from './materials.js';
 import { armShape, createArm, legShape, createLeg, smooth } from './limbs.js';
@@ -791,22 +792,7 @@ export class Character {
       placeOnSurface(g, S.frontSafe(0, ny), 0.035 + this.faceOff);
       this.parts.add(g);
     } else if (st.neck === 'scarf') {
-      const y = ny - 0.02;
-      const pts = [];
-      for (let i = 0; i < 24; i++) {
-        const a = (i / 24) * Math.PI * 2;
-        const dir = new V3(Math.sin(a), 0, Math.cos(a));
-        const h = S.hit(new V3(dir.x * 3, y, dir.z * 3), dir.clone().negate(), 3.5);
-        if (h) pts.push(h.p.addScaledVector(dir, 0.045 * k));
-      }
-      if (pts.length > 6) {
-        const curve = new THREE.CatmullRomCurve3(pts, true);
-        this.parts.add(mesh(new THREE.TubeGeometry(curve, 96, 0.075 * k, 14, true), A));
-        const tail = mesh(new THREE.CapsuleGeometry(0.06 * k, 0.26 * k, 8, 14), A);
-        const p0 = pts[2];
-        tail.position.set(p0.x, y - 0.17 * k, p0.z + 0.03); tail.rotation.z = 0.15; tail.scale.z = 0.6;
-        this.parts.add(tail);
-      }
+      for (const g of scarfGeometries(S, ny - 0.05 * k, k, this.faceOff)) this.parts.add(mesh(g, A));
     }
   }
 
